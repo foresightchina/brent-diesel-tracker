@@ -14,8 +14,20 @@
 const API = 'https://api.github.com';
 
 export default {
-  /** Cron 触发入口 */
+  /** Cron 触发入口。
+   *
+   *  2026-12-11 实测：本账户的 cron 只有 `* * * * *` 会真正执行。
+   *  带步长再加小时范围的表达式（星号斜杠5 2-7 这类）能注册、能通过校验，但一次都不触发
+   *  （星期写成数字区间 0-4 的那条甚至直接被判非法；同现象见 Cloudflare 社区 2026 年的报告）。
+   *  所以改成每分钟都敲，把「该不该干活」的判断搬到这里：
+   *  只在交易窗口内、且距上次触发足够久才派任务。既不依赖有问题的表达式，也不会把 GitHub 敲爆。 */
   async scheduled(event, env, ctx) {
+    const at = event && event.scheduledTime ? event.scheduledTime : Date.now();
+    const gate = windowGate(at);
+    if (!gate.ok) {
+      console.log(JSON.stringify({ at: new Date(at).toISOString(), skipped: gate.reason }));
+      return;
+    }
     const r = await trigger(env, 'cron');
     console.log(JSON.stringify({ at: new Date().toISOString(), ...r }));
   },
@@ -46,10 +58,19 @@ async function trigger(env, source, force = false) {
     return { ok: false, error: '缺少 GH_REPO 或 GH_TOKEN，请用 wrangler secret put 配置' };
   }
 
-  // 上一次还没跑完就别再排一个，否则 Requests 会堆在队列里
+  // 上一次还没跑完就别再排一个，否则 Requests 会堆在队列里；
+  // 距上次触发不足 MIN_GAP_SEC 也跳过——cron 每分钟敲一次，靠这一条把节奏压成约 5 分钟。
   if (!force) {
-    const busy = await hasRunning(env);
-    if (busy) return { ok: true, skipped: true, reason: '上一次任务仍在运行', source };
+    const last = await lastRun(env);
+    if (last && (last.status === 'in_progress' || last.status === 'queued')) {
+      return { ok: true, skipped: true, reason: '上一次任务仍在运行', source };
+    }
+    if (last) {
+      const age = (Date.now() - new Date(last.created_at).getTime()) / 1000;
+      if (age >= 0 && age < MIN_GAP_SEC) {
+        return { ok: true, skipped: true, reason: `距上次触发 ${Math.round(age)} 秒，未到 ${MIN_GAP_SEC} 秒`, source };
+      }
+    }
   }
 
   const res = await requestWithRetry(
@@ -74,19 +95,42 @@ async function trigger(env, source, force = false) {
   };
 }
 
-/** 是否有正在进行的运行 */
-async function hasRunning(env) {
+/** 两次派任务之间的最小间隔（秒）。cron 每分钟敲一次，靠这一条压成约 5 分钟一次。 */
+const MIN_GAP_SEC = 250;
+
+/** 最近一次抓取运行（不区分状态），同时用来判断「是否在跑」和「刚跑过没有」 */
+async function lastRun(env) {
   try {
     const res = await requestWithRetry(
-      `${API}/repos/${env.GH_REPO}/actions/workflows/${env.GH_WORKFLOW || 'scrape.yml'}/runs?status=in_progress&per_page=1`,
+      `${API}/repos/${env.GH_REPO}/actions/workflows/${env.GH_WORKFLOW || 'scrape.yml'}/runs?per_page=1`,
       { headers: headers(env.GH_TOKEN) }
     );
-    if (!res.ok) return false;           // 查不到就照常触发，宁可多跑一次
+    if (!res.ok) return null;           // 查不到就照常触发，宁可多跑一次
     const j = await res.json();
-    return Array.isArray(j.workflow_runs) && j.workflow_runs.length > 0;
+    return (j.workflow_runs || [])[0] || null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** 交易窗口（按北京时间）。
+ *  周一到周五 07:00–15:59：07:00 抓前一日结算定稿，08:00 起接上 ICE 开盘，16:00 之后当日那根已入库。
+ *  周六 07:00–09:59：只补周五那根的结算定稿——ICE 周五收盘在北京周六凌晨 02:30 之后，
+ *    日线要上午才定稿；不补的话周五那根要拖到周一 07:00 才回填，整个周末页面显示的是盘中值。
+ *  周日全停。
+ *  Cloudflare 的 cron 只认 UTC，所以统一在这里换算。 */
+function windowGate(ms) {
+  const bj = new Date(ms + 8 * 3600 * 1000);
+  const hour = bj.getUTCHours();
+  const dow = bj.getUTCDay();
+  if (dow === 0) return { ok: false, reason: '周日休市' };
+  if (dow === 6) {
+    return (hour >= 7 && hour <= 9)
+      ? { ok: true }
+      : { ok: false, reason: `周六只在北京 07–09 点补抓定稿（现在 ${hour} 点）` };
+  }
+  if (hour < 7 || hour > 15) return { ok: false, reason: `非窗口时段（北京 ${hour} 点）` };
+  return { ok: true };
 }
 
 /** 最近若干次运行，用于排查 */
