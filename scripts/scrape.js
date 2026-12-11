@@ -502,6 +502,29 @@ function writeJson(file, obj) {
 
   const newest = store.brent[store.brent.length - 1];
   console.log(`[store] 已写入，最新交易日 ${newest ? newest.date : '—'}，同步于 ${stamp}`);
+
+  /* 轻量状态文件（docs/status.json）--------------------------------------
+     只有几百字节，专门给外部巡检读。主台账 docs/data.json 近 900 KB，
+     让 Cloudflare Worker 每次去拉全文再解析，既慢又容易吃 CPU 额度。
+     这里不参与任何计算，写失败也不能影响主流程。 */
+  try {
+    const tailDate = (k) => (store[k] && store[k].length ? store[k][store[k].length - 1].date : null);
+    writeJson(path.join(ROOT, 'docs', 'status.json'), {
+      lastDate: tailDate('brent'),
+      emLastDate: tailDate('emBrent'),
+      gasLastDate: tailDate('gasoil'),
+      lastSync: stamp,
+      lastError: store.meta.lastError || null,
+      counts: {
+        brent: store.brent.length,
+        emBrent: store.emBrent.length,
+        gasoil: store.gasoil.length,
+      },
+    });
+  } catch (e) {
+    console.warn('[status] 轻量状态文件写入失败（不影响主流程）：' + (e && e.message));
+  }
+
   checkStale('已写入');
 })().catch((err) => {
   console.error('::error::脚本异常：' + (err && err.stack ? err.stack : err));
