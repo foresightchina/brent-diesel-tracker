@@ -23,6 +23,18 @@ export default {
    *  只在交易窗口内、且距上次触发足够久才派任务。既不依赖有问题的表达式，也不会把 GitHub 敲爆。 */
   async scheduled(event, env, ctx) {
     const at = event && event.scheduledTime ? event.scheduledTime : Date.now();
+
+    // 每日体检优先：抓取链路最坏的失效方式不是报错，而是「照常成功、就是没数据」。
+    if (checkSlot(at)) {
+      try {
+        const r = await healthCheck(env);
+        console.log(JSON.stringify({ at: new Date(at).toISOString(), health: r }));
+      } catch (err) {
+        console.log(JSON.stringify({ at: new Date(at).toISOString(), healthError: String(err && err.message || err) }));
+      }
+      return;
+    }
+
     const gate = windowGate(at);
     if (!gate.ok) {
       console.log(JSON.stringify({ at: new Date(at).toISOString(), skipped: gate.reason }));
@@ -35,9 +47,14 @@ export default {
   /** 手动触发 / 查看状态：GET 看状态，POST 立即跑一次 */
   async fetch(request, env) {
     try {
+      const url = new URL(request.url);
       if (request.method === 'POST') {
         const r = await trigger(env, 'manual', true);
         return json(r, r.ok ? 200 : 502);
+      }
+      // 立刻跑一次体检（不等到点），用于部署后自检
+      if (url.searchParams.get('health') === '1') {
+        return json(await healthCheck(env), 200);
       }
       const state = await inspect(env);
       return json(state, 200);
@@ -133,9 +150,127 @@ function windowGate(ms) {
   return { ok: true };
 }
 
+/* ---------------- 每日体检 ----------------
+   抓取链路最坏的失效方式不是报错，而是「工作流照常 green，数据却停在上周」。
+   这里每天收盘后按点查一次 docs/status.json（约 180 字节），
+   发现最新交易日落后于应有的交易日，就在仓库开一个 Issue 并 @ 仓库所有者：
+   GitHub 会为此发邮件，是不需要任何额外密钥的告警通道。
+   数据恢复后自动关闭该 Issue。 */
+
+const CHECK_SLOTS = [[16, 40], [19, 10], [21, 40]];   // 北京时间，各留 6 分钟余量给 cron 抖动
+const ALERT_TAG = '[数据停更]';
+
+function checkSlot(ms) {
+  const bj = new Date(ms + 8 * 3600 * 1000);
+  const h = bj.getUTCHours();
+  const m = bj.getUTCMinutes();
+  return CHECK_SLOTS.some(([ch, cm]) => h === ch && m >= cm && m <= cm + 5);
+}
+
+/** 应有数据的最新交易日（北京时间）。体检都在收盘后跑，所以工作日就是今天，周末回退到周五。 */
+function expectedDate(ms) {
+  const bj = new Date(ms + 8 * 3600 * 1000);
+  const d = new Date(Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate()));
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+async function healthCheck(env) {
+  const expected = expectedDate(Date.now());
+  const url = `https://raw.githubusercontent.com/${env.GH_REPO}/main/docs/status.json?t=${Date.now()}`;
+  let st = null;
+  let readErr = null;
+  try {
+    const res = await requestWithRetry(url, { headers: { 'User-Agent': 'brent-diesel-cron' } });
+    if (res.ok) st = await res.json();
+    else readErr = 'HTTP ' + res.status;
+  } catch (err) {
+    readErr = String((err && err.message) || err);
+  }
+
+  const last = st && st.lastDate ? st.lastDate : null;
+  const healthy = !!last && last >= expected;
+
+  const open = await openAlerts(env);
+  if (healthy) {
+    for (const iss of open) await closeAlert(env, iss.number, last);
+    return { ok: true, healthy: true, last, expected, closed: open.length };
+  }
+
+  const detail = st
+    ? `最新交易日 ${last || '空'}，按交易日历应为 ${expected}`
+    : `docs/status.json 读不到（${readErr || '未知原因'}）`;
+  if (open.length) return { ok: true, healthy: false, last, expected, detail, alreadyAlerted: true };
+
+  await createAlert(env, expected, last, detail);
+  return { ok: true, healthy: false, last, expected, detail, alerted: true };
+}
+
+async function openAlerts(env) {
+  try {
+    const res = await requestWithRetry(
+      `${API}/repos/${env.GH_REPO}/issues?state=open&per_page=30`,
+      { headers: headers(env.GH_TOKEN) }
+    );
+    if (!res.ok) return [];
+    const arr = await res.json();
+    return (Array.isArray(arr) ? arr : [])
+      .filter((i) => i && typeof i.title === 'string' && i.title.startsWith(ALERT_TAG));
+  } catch {
+    return [];
+  }
+}
+
+async function createAlert(env, expected, last, detail) {
+  const owner = (env.GH_REPO || '').split('/')[0] || 'owner';
+  const body = [
+    `自动体检发现行情台账停更：${detail}。`,
+    '',
+    '- 主口径：新浪期货布伦特连续（OIL）；副口径：东方财富布伦特当月连续；另含柴油',
+    '- 体检入口：`docs/status.json`（抓取每次写盘时同步生成，约 180 字节）',
+    '- 抓取任务：`.github/workflows/scrape.yml`，由 Cloudflare Worker 到点派单',
+    '',
+    '若当天是英美公共假期（ICE 休市）导致没有新交易日，本条可直接关闭。',
+    '数据恢复后该 Issue 会被自动关闭并留言。',
+    '',
+    `@${owner}`,
+  ].join('\n');
+
+  await requestWithRetry(`${API}/repos/${env.GH_REPO}/issues`, {
+    method: 'POST',
+    headers: jsonHeaders(env.GH_TOKEN),
+    body: JSON.stringify({
+      title: `${ALERT_TAG} ${expected} 的数据没有入库（最新 ${last || '无'}）`,
+      body,
+    }),
+  });
+}
+
+async function closeAlert(env, number, last) {
+  try {
+    await requestWithRetry(`${API}/repos/${env.GH_REPO}/issues/${number}`, {
+      method: 'PATCH',
+      headers: jsonHeaders(env.GH_TOKEN),
+      body: JSON.stringify({ state: 'closed' }),
+    });
+    await requestWithRetry(`${API}/repos/${env.GH_REPO}/issues/${number}/comments`, {
+      method: 'POST',
+      headers: jsonHeaders(env.GH_TOKEN),
+      body: JSON.stringify({ body: `已恢复：最新交易日 ${last}，自动关闭。` }),
+    });
+  } catch {
+    // 关闭失败不影响主流程，下次体检再试
+  }
+}
+
+function jsonHeaders(token) {
+  const h = headers(token);
+  h['Content-Type'] = 'application/json';
+  return h;
+}
+
 /** 最近若干次运行，用于排查 */
-async function inspect(env) {
-  const out = { ok: true, repo: env.GH_REPO || null, hasToken: !!env.GH_TOKEN };
+async function inspect(env) {  const out = { ok: true, repo: env.GH_REPO || null, hasToken: !!env.GH_TOKEN };
   try {
     const res = await requestWithRetry(
       `${API}/repos/${env.GH_REPO}/actions/workflows/${env.GH_WORKFLOW || 'scrape.yml'}/runs?per_page=8`,
