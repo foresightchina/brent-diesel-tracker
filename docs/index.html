@@ -318,6 +318,25 @@ function setStatus(kind, text){
   $('statusText').textContent = text;
 }
 
+/* 归档该有的最新交易日（北京时间）。
+   16:00 之前当天的日线通常还没生成，按上一交易日算；周末回退到周五。
+   这样「白天看页面」不会被误报成停更，真断了三四天也一定看得出来。 */
+function expectedTradeDate(){
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const d = new Date(Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate()));
+  if (bj.getUTCHours() < 16) d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/* 归档落后时给一句人话；不落后返回 null。实时补出来的行不算归档。 */
+function staleNote(){
+  const exp = expectedTradeDate();
+  const last = ALL.find(r => !r.live);
+  if (!last || !last.date || last.date >= exp) return null;
+  return `归档停在 ${last.date}，按交易日历应有 ${exp}`;
+}
+
 /* ---------------- 顶部 ---------------- */
 function renderTop(data){
   const latest = ALL[0];
@@ -373,7 +392,9 @@ function renderTop(data){
   $('syncVal').textContent = LIVE ? liveLabel : (meta.lastSync || '—');
 
   const arch = meta.lastSync ? '归档 ' + String(meta.lastSync).slice(11) : '归档 —';
-  if (LIVE) setStatus('ok', '实时 ' + liveLabel + '　·　' + arch);
+  const stale = staleNote();
+  if (stale) setStatus('warn', stale + (LIVE ? '　·　实时 ' + liveLabel : '') + '　·　后台仍在补');
+  else if (LIVE) setStatus('ok', '实时 ' + liveLabel + '　·　' + arch);
   else if (meta.lastError) setStatus('err', '同步异常：' + meta.lastError);
   else if (meta.lastSync) setStatus('ok', arch);
 }

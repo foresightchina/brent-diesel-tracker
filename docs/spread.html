@@ -274,6 +274,15 @@ function setStatus(kind, text){
   $('statusText').textContent = text;
 }
 
+/* 归档该有的最新交易日（北京时间）。16:00 前按上一交易日算，周末回退到周五。 */
+function expectedTradeDate(){
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const d = new Date(Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate()));
+  if (bj.getUTCHours() < 16) d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 /* ---------------- 顶部 ---------------- */
 function renderTop(meta){
   const last = ROWS[ROWS.length - 1];
@@ -297,19 +306,22 @@ function renderTop(meta){
   $('rSpread').textContent = (last.spread >= 0 ? '+' : '') + fmt(last.spread) + '（' + fmt(last.rate) + '%）';
   $('rDays').textContent = ROWS.length.toLocaleString('zh-CN');
 
+  const exp = expectedTradeDate();
+  const stale = last.date < exp ? `归档停在 ${last.date}，按交易日历应有 ${exp}` : null;
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
   const gap = Math.round((new Date(today) - new Date(last.date)) / 86400000);
   $('freshTag').textContent = gap <= 0 ? '今日行情' : gap === 1 ? '昨日行情' : `${gap} 天前`;
-  $('freshTag').style.background = gap > 5 ? 'rgba(209,139,44,.12)' : '#f2f4f7';
-  $('freshTag').style.color = gap > 5 ? '#a5701f' : 'var(--ink-2)';
+  $('freshTag').style.background = stale ? 'rgba(209,139,44,.12)' : '#f2f4f7';
+  $('freshTag').style.color = stale ? '#a5701f' : 'var(--ink-2)';
 
   const arch = meta.lastSync ? '归档 ' + String(meta.lastSync).slice(11) : '归档 —';
   // 今天这一行归档里已经有了，就不该因为「实时源取不到」而报红——
   // 页面本来就不缺数据；只在归档落后于当日时才需要提醒。
-  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
-  const current = last.date === todayStr;
+  const current = last.date === today;
+  const liveLabel = LIVE ? (LIVE.timeStr ? '实时 ' + LIVE.timeStr : '实时 · ' + LIVE.date.slice(5)) : '';
   // 日线口径没有报价时间戳，只标交易日；快照口径才带时分秒
-  if (LIVE) setStatus('ok', (LIVE.timeStr ? '实时 ' + LIVE.timeStr : '实时 · ' + LIVE.date.slice(5)) + '　·　' + arch);
+  if (stale) setStatus('warn', stale + (liveLabel ? '　·　' + liveLabel : '') + '　·　后台仍在补');
+  else if (LIVE) setStatus('ok', liveLabel + '　·　' + arch);
   else if (current) setStatus('ok', arch + (liveNote ? '　·　' + liveNote : ''));
   else if (liveNote) setStatus('warn', liveNote + '　·　' + arch);
   else if (meta.lastError) setStatus('err', '同步异常：' + meta.lastError);
