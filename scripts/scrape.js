@@ -30,6 +30,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const STORE_FILE = path.join(ROOT, 'data', 'store.json');
 const PUBLIC_FILE = path.join(ROOT, 'docs', 'data.json');
+const LIVE_FILE = path.join(ROOT, 'docs', 'live.json');
 
 const SECID_BRENT = '112.B00Y';
 const SECID_GASOIL = '112.G00Y';
@@ -236,6 +237,112 @@ async function fetchKline(secid, minPrice, maxPrice) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 今日开盘价快照（docs/live.json）                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 报价时间戳 → 交易日。规则必须与 docs/spread.html 里的 tradeDate() 一字不差，
+ * 否则页面拿快照的日期与它自己算出的交易日一比就会错判成「不是今天」，
+ * 快照写了也白写。ICE 布伦特/柴油北京时间 09:00 开盘、次日 07:00 收，
+ * 08:00 前的成交仍属前一交易日；周六、周日回退到周五。
+ */
+function tradeDateOf(tsMs) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(tsMs));
+  const g = (t) => Number(parts.find((p) => p.type === t).value);
+  const d = new Date(Date.UTC(g('year'), g('month') - 1, g('day')));
+  if (g('hour') < 8) d.setUTCDate(d.getUTCDate() - 1);
+  const wd = d.getUTCDay();
+  if (wd === 6) d.setUTCDate(d.getUTCDate() - 1);
+  if (wd === 0) d.setUTCDate(d.getUTCDate() - 2);
+  return d.toISOString().slice(0, 10);
+}
+
+const ULIST_PATH =
+  '/api/qt/ulist.np/get?secids=' +
+  SECID_BRENT +
+  ',' +
+  SECID_GASOIL +
+  '&fields=f2,f12,f14,f15,f16,f17,f18,f124&fltt=2&invt=2';
+const ULIST_HOSTS = ['https://push2.eastmoney.com', 'https://push2delay.eastmoney.com'];
+
+/**
+ * 批量报价（一次请求拿两个品种）。取 f124 报价时间戳，是因为「新鲜度」这件事
+ * 必须由数据自己带出来——没有时间戳，页面就无法判断这份快照是不是上周的。
+ */
+async function fetchUlist() {
+  const num = (v) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  let lastErr;
+  for (const host of ULIST_HOSTS) {
+    try {
+      const j = JSON.parse(await fetchText(host + ULIST_PATH + '&_=' + Date.now(), 'https://quote.eastmoney.com/', 15000));
+      const diff = j && j.data && j.data.diff;
+      if (!Array.isArray(diff) || diff.length < 2) throw new Error('批量报价返回为空');
+      const pick = (code) => {
+        const x = diff.find((i) => i && i.f12 === code);
+        if (!x) return null;
+        const open = num(x.f17);
+        const last = num(x.f2);
+        if (!open || !last) return null;
+        const ts = x.f124 ? x.f124 * 1000 : Date.now();
+        return {
+          date: tradeDateOf(ts),
+          quote_time: new Date(ts).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
+          open,
+          high: num(x.f15),
+          low: num(x.f16),
+          last,
+          prev_close: num(x.f18),
+        };
+      };
+      const b = pick('B00Y');
+      const g = pick('G00Y');
+      if (!b || !g) throw new Error('批量报价缺品种');
+      return { b, g };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('批量报价不可用');
+}
+
+/**
+ * 写 docs/live.json。与主台账完全解耦：独立请求、独立写盘、独立失败。
+ * 写失败只打一行 warn，绝不影响归档——快照是锦上添花，不是必需品。
+ */
+async function writeLiveSnapshot(stamp) {
+  try {
+    const q = await fetchUlist();
+    const sameDay = q.b.date === q.g.date;
+    writeJson(LIVE_FILE, {
+      generated_at: new Date().toISOString(),
+      generated_local: stamp,
+      trading_date: sameDay ? q.b.date : q.b.date > q.g.date ? q.b.date : q.g.date,
+      same_day: sameDay,
+      source: 'eastmoney/ulist.np',
+      b: q.b,
+      g: q.g,
+      note: sameDay ? null : '两品种交易日不一致，页面不应据此补当日行',
+    });
+    console.log(
+      `[live] 快照 ${sameDay ? '已写入' : '已写入但两品种日期不一致'}：` +
+        `${q.b.date}　开 ${q.b.open} / ${q.g.open}　报价时间 ${q.b.quote_time}`
+    );
+  } catch (e) {
+    console.warn('[live] 快照写入失败（不影响主流程）：' + ((e && (e.message || e.code)) || e));
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 归档                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -368,6 +475,12 @@ function writeJson(file, obj) {
 (async () => {
   const store = loadStore();
   const stamp = nowInShanghai();
+
+  /* 快照必须写在「数据无变化就提前 return」之前 -------------------------
+     页面顶部的当日行情靠它。放在后面的话，周末、或当日那根 K 线还没出来时
+     会走进 "数据无变化，不写入、不提交" 的提前返回，快照跟着一起不更新——
+     而页面偏偏最需要它的时候就是这种「没新数据」的时候。 */
+  await writeLiveSnapshot(stamp);
 
   // 只在数据真的变了才落盘，避免每半小时产生一个无意义提交
   const fingerprint = (s) => JSON.stringify({ b: s.brent, e: s.emBrent, g: s.gasoil, l: s.meta.lastError });
