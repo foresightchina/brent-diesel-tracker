@@ -245,7 +245,7 @@
 
   <footer>
     <div class="sep"></div>
-    <div><b>数据来源</b>　布伦特开盘取新浪日线，与首页「布伦特开盘价」台账同源，两页数字永远一致；柴油取东方财富 ICE 低硫柴油当月连续（美元/吨）。之所以布伦特不用东财的同一路数据，是因为 ICE 布伦特近乎 24 小时连续交易，「一个交易日从几点开始」两家切点不同：约七成交易日两边完全相同，遇到隔夜大幅波动会差几美分到几美元，甚至把同一根 K 线切到相邻两天。记账只认一个口径，免得自己跟自己打架。归档由 GitHub Actions 每 10 分钟自动同步，含十年历史；页面顶部的实时行情由浏览器直接向东财接口获取，不依赖后台任务是否准时。</div>
+    <div><b>数据来源</b>　布伦特开盘取新浪日线，与首页「布伦特开盘价」台账同源，两页数字永远一致；柴油取东方财富 ICE 低硫柴油当月连续（美元/吨）。之所以布伦特不用东财的同一路数据，是因为 ICE 布伦特近乎 24 小时连续交易，「一个交易日从几点开始」两家切点不同：约七成交易日两边完全相同，遇到隔夜大幅波动会差几美分到几美元，甚至把同一根 K 线切到相邻两天。记账只认一个口径，免得自己跟自己打架。归档由 GitHub Actions 每 30 分钟自动同步（平台会丢拍，实际多为 30–60 分钟一次），含十年历史。页面顶部的当日行情优先读 Actions 抓好的本地快照 live.json：同源、不受第三方跨域策略变动影响，东财掐连接时页面照样有今天的开盘价；只有快照拿不到或已过期，浏览器才直连东财补取，取到就升级为实时。所以这里显示的是「最新可得的开盘价」，不是逐笔实时报价——顶部会写明这个数取自哪天、几点、有没有滞后。</div>
     <div><b>折算与价差</b>　柴油按 1 吨 = 7.45 桶（密度约 0.845 kg/L）折算为美元/桶；价差 = 柴油折桶价 − 当日布伦特开盘价，价差率 = 价差 ÷ 布伦特开盘价。该价差为柴油对原油的直观溢价，可作裂解价差走势的简化观察，非炼厂标准裂解价差（后者还涉及产品得率与加工成本）。</div>
     <div><b>连续合约</b>　两条线均为当月连续合约，换月时价格会出现跳空，属正常现象，非行情异常；极少见的个把交易日因两家切点不同，布伦特一栏会与东财页面对不上，以本页与首页为准。</div>
     <div class="sign">
@@ -318,9 +318,27 @@ function renderTop(meta){
   // 今天这一行归档里已经有了，就不该因为「实时源取不到」而报红——
   // 页面本来就不缺数据；只在归档落后于当日时才需要提醒。
   const current = last.date === today;
-  const liveLabel = LIVE ? (LIVE.timeStr ? '实时 ' + LIVE.timeStr : '实时 · ' + LIVE.date.slice(5)) : '';
-  // 日线口径没有报价时间戳，只标交易日；快照口径才带时分秒
+
+  // 快照的陈旧必须自己说出来。Actions 被停掉之后，文件不会报错，只会安静地停更，
+  // 页面若还乐呵呵地标个绿点，那才是最坏的形态——所以这里宁可啰嗦。
+  let label = '';
+  if (LIVE && LIVE.src === 'snap'){
+    const age = snapAgeMinutes();
+    label = '快照 ' + (LIVE.timeStr ? LIVE.timeStr.slice(0, 5) : LIVE.date.slice(5));
+    if (age !== null && age > SNAP_STALE_MIN){
+      snapNote = '快照已 ' + (age >= 120 ? Math.round(age / 60) + ' 小时' : age + ' 分钟') + '未更新';
+    }else if (!snapNote || /^快照已/.test(snapNote)){
+      snapNote = '';
+    }
+  }else if (LIVE){
+    // 日线口径没有报价时间戳，只标交易日；批量/快照口径才带时分秒
+    label = LIVE.timeStr ? '实时 ' + LIVE.timeStr : '实时 · ' + LIVE.date.slice(5);
+  }
+  const liveLabel = label + (snapNote ? '　·　' + snapNote : '');
+  const snapStale = !!(LIVE && LIVE.src === 'snap' && /^快照已/.test(snapNote));
+
   if (stale) setStatus('warn', stale + (liveLabel ? '　·　' + liveLabel : '') + '　·　后台仍在补');
+  else if (snapStale) setStatus('warn', liveLabel + '　·　' + arch);
   else if (LIVE) setStatus('ok', liveLabel + '　·　' + arch);
   else if (current) setStatus('ok', arch + (liveNote ? '　·　' + liveNote : ''));
   else if (liveNote) setStatus('warn', liveNote + '　·　' + arch);
@@ -472,7 +490,7 @@ function renderTable(){
   tb.innerHTML = rows.map((r) => {
     const cls = r.spread >= 0 ? 'up' : 'down';
     return `<tr>
-      <td><span class="d-date">${r.date}</span><span class="d-week">${weekday(r.date)}</span>${r.live ? '<span class="d-live">实时</span>' : ''}</td>
+      <td><span class="d-date">${r.date}</span><span class="d-week">${weekday(r.date)}</span>${r.live ? '<span class="d-live">' + (r.src === 'live.json' ? '快照' : '实时') + '</span>' : ''}</td>
       <td class="num">${fmt(r.b.o)}</td>
       <td class="num" style="color:var(--ink-2)">${Number(r.g.o).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
       <td class="num">${fmt(r.gBbl)}</td>
@@ -519,7 +537,11 @@ function ingest(data){
   renderTable();
 }
 
-/* ---------------- 浏览器直连实时行情 ----------------
+/* ---------------- 浏览器直连行情（兜底 + 升级路径） ----------------
+   2026-12 起，首选数据源改为同源的 docs/live.json（见上方「本地快照」一节），
+   这里退居二线：快照拿不到、已过期，或想从快照升级成实时时才走。
+   保留全部双域名 / 三档退避兜底，一行没改。
+
    价差只用「开盘价」，当日开盘后基本固定；这里的作用是：
    归档如果落后于当日，页面自己补上今天这一行。
 
@@ -546,6 +568,9 @@ const QUOTE_PATH = '/api/qt/stock/get?fields=f43,f44,f45,f46,f60,f86&fltt=2&invt
 const QUOTE_HOSTS = ['https://push2.eastmoney.com', 'https://push2delay.eastmoney.com'];
 
 let LIVE = null;       // 最近一次两个品种都取到、且同一交易日的快照
+let SNAP = null;       // docs/live.json：Actions 抓好的今日开盘价快照
+let snapActive = false;// 快照已覆盖当日 → 不再向第三方接口发请求
+let snapNote = '';     // 快照自身的异常（陈旧、两源打架），只在顶部说明，不改数
 let META = {};
 let liveTimer = null;
 let archiveTimer = null;
@@ -694,7 +719,8 @@ function mergeLive(q){
     g: { o: q.g.open, h: q.g.high, l: q.g.low, c: q.g.close },
     gBbl, spread,
     rate: q.b.open ? spread / q.b.open * 100 : null,
-    live: true
+    live: true,
+    src: q.b.src || ''
   };
 
   const last = ROWS[ROWS.length - 1];
@@ -709,7 +735,121 @@ function mergeLive(q){
   return 'added';
 }
 
+/* ---------------- 本地快照：首选数据源 ----------------
+
+   GitHub Actions 每轮运行都会写一份 docs/live.json（今日开盘价）。
+   与「浏览器直连东财」相比，它的好处不是更快，而是：
+     · 同源，不受跨域策略变动影响；
+     · 东财掐连接时，页面照样有今天的开盘价；
+     · 常态下访客端对第三方接口的请求是 0 次。
+
+   代价是它会「悄悄变旧」：Actions 停了、或仓库长期无活动被平台停掉定时任务，
+   文件还躺在那里，看起来完全正常。所以这里的规矩是三条：
+
+     ① 只认快照自己声明的 trading_date，且必须与页面算出的交易日对得上；
+     ② 陈旧不沉默——超过阈值就在顶部写明「快照已 N 小时未更新」，
+        而不是拿旧数当新数（静默陈旧比报错危险得多）；
+     ③ 绝不用快照去补一个比归档还旧的日子，也不拿它覆盖归档已有的一天。 */
+
+const SNAP_STALE_MIN = 180;   // 超过 3 小时未更新就明说（正常间隔 30 分钟，留足丢拍余量）
+
+function todayBJ(){
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+}
+
+/** 快照生成时间距今多少分钟。用浏览器自己的时钟算，不采信文件自称的「新鲜」。 */
+function snapAgeMinutes(){
+  if (!SNAP || !SNAP.generated_at) return null;
+  const t = Date.parse(SNAP.generated_at);
+  return isFinite(t) ? Math.round((Date.now() - t) / 60000) : null;
+}
+
+/** HH:MM:SS 提取。东财时间戳在 Node 与浏览器里格式化出的字符串不一致，
+ *  这里只认「时分秒」这三个数字，别的一律不管。 */
+function hhmmss(s){
+  const m = /(\d{1,2}):(\d{2}):(\d{2})/.exec(String(s || ''));
+  return m ? m[1].padStart(2, '0') + ':' + m[2] + ':' + m[3] : null;
+}
+
+/** 快照可用否：两品种在同一交易日、都有开盘价、且不比归档更旧 */
+function snapCoversToday(){
+  if (!SNAP || !SNAP.b || !SNAP.g) return false;
+  if (!SNAP.b.open || !SNAP.g.open) return false;
+  if (SNAP.b.date !== SNAP.g.date) return false;
+  const last = ROWS[ROWS.length - 1];
+  if (last && SNAP.b.date < last.date) return false;
+  return SNAP.b.date >= expectedTradeDate() || SNAP.b.date === todayBJ();
+}
+
+async function loadSnapshot(){
+  try{
+    // no-store：Pages 对 json 有约 10 分钟的 CDN 缓存，这里只要最新的那一份
+    const r = await fetch('./live.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!j || !j.b || !j.g) throw new Error('快照缺品种');
+    SNAP = j;
+    return true;
+  }catch(e){
+    SNAP = null;          // 没有也行，退回直连，不要因此报错
+    return false;
+  }
+}
+
+/** 快照字段 → 页面内部沿用的报价形状（open/high/low/close/date/timeStr） */
+function snapToQuote(){
+  const toQ = (x) => ({
+    date: x.date,
+    open: x.open,
+    high: x.high || x.open,
+    low: x.low || x.open,
+    close: x.last || x.open,
+    timeStr: hhmmss(x.quote_time),
+    src: 'live.json',     // 表格里据此把角标标成「快照」而不是「实时」
+  });
+  return { b: toQ(SNAP.b), g: toQ(SNAP.g) };
+}
+
+function applySnapshot(){
+  if (!snapCoversToday()) return false;
+  const q = snapToQuote();
+  const moved = mergeLive(q);
+  LIVE = { b: q.b, g: q.g, date: q.b.date, timeStr: q.g.timeStr || q.b.timeStr, src: 'snap' };
+  snapActive = true;
+  if (moved){ drawAll(); renderTable(); }
+  renderTop(META);
+  return true;
+}
+
+/** 快照已在屏幕上之后，再静默试一次直连：
+ *  通了就升级成实时，不通就当没这回事（绝不因此把页面标红）。
+ *  两源开盘价差超过 0.5% 时不覆盖，只提示——宁可显示两边打架，也不静默选一个。 */
+async function tryLiveUpgrade(){
+  if (!snapActive) return;
+  let q;
+  try{ q = await pullLive(); }catch(e){ return; }
+  if (!(q && q.b && q.g && q.b.date === q.g.date)) return;
+  if (!q.b.open || !SNAP.b.open) return;
+
+  if (Math.abs(q.b.open - SNAP.b.open) > SNAP.b.open * 0.005){
+    snapNote = '两源开盘价不一致（快照 ' + fmt(SNAP.b.open) + ' / 直连 ' + fmt(q.b.open) + '）';
+    renderTop(META);
+    return;
+  }
+
+  snapActive = false;
+  snapNote = '';
+  LIVE = { b: q.b, g: q.g, date: q.b.date, timeStr: q.g.timeStr || q.b.timeStr, src: 'east' };
+  if (mergeLive(q)){ drawAll(); renderTable(); }
+  renderTop(META);
+  startLiveLoop();
+}
+
 async function refreshLive(){
+  // 快照已覆盖当日就不打扰第三方接口；跨了交易日则自动放手（见下）
+  if (snapActive && snapCoversToday()) return;
+  if (snapActive) snapActive = false;
+
   const q = await pullLive();
   const sameDay = q.b && q.g && q.b.date === q.g.date;
 
@@ -735,6 +875,8 @@ async function refreshLive(){
 
 function startLiveLoop(){
   clearTimeout(liveTimer);
+  // 快照已覆盖当日：一个第三方请求都不用发。跨交易日时 refreshLive 会自己放开。
+  if (snapActive) return;
   // 正常 60 秒刷一次；连着三次取不到就降到 5 分钟。
   // 价差用的是「开盘价」，开盘后就不变了，没必要 30 秒敲一次——
   // 敲太勤反而会被东财当成爬虫掐连接。
@@ -779,15 +921,25 @@ function startArchiveLoop(){
   clearInterval(archiveTimer);
   // 归档靠 GitHub 定时任务写，实测一天可能只落一次；页面五分钟回读一次，
   // 有新的才重绘，免得标签页开着不动就永远停在打开那一刻。
-  archiveTimer = setInterval(() => {
+  archiveTimer = setInterval(async () => {
     loadArchive(false).catch(() => {});
+    // 顺手回读快照：页面开着不动跨过交易日时，靠这里换上新的一份
+    await loadSnapshot();
+    if (!snapActive && snapCoversToday()) applySnapshot();
   }, 300000);
 }
 
 async function boot(){
   try{
     await loadArchive(true);
-    await refreshLive();
+    // 先上快照：同源、零第三方请求，页面立刻完整。
+    // 拿不到、或快照已过期，就落回原来的直连路径（pullLive 那一整套兜底照旧不动）。
+    await loadSnapshot();
+    if (applySnapshot()){
+      setTimeout(tryLiveUpgrade, 3000);   // 直连能通就静默升级成实时，不通就当没这回事
+    }else{
+      await refreshLive();
+    }
     startLiveLoop();
     startArchiveLoop();
   } catch(err){
