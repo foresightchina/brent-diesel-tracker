@@ -7,6 +7,12 @@
  *   brent    新浪财经日线（OIL）        → 首页 index.html 使用
  *   emBrent  东方财富 112.B00Y 当月连续 → 价差页 spread.html 使用
  *   gasoil   东方财富 112.G00Y ICE 低硫柴油 → 价差页 spread.html 使用
+ *   pg       新浪内盘期货日线 PG0（大商所液化气主力连续）→ 液化气页 lpg.html 使用
+ *   fx       美元人民币（ECB 参考汇率，经 frankfurter.dev）→ 液化气页折算用
+ *
+ * 液化气页输出 docs/lpg_data.json（PG + 布伦特收盘 + 汇率），与 spread 页互不依赖。
+ * 大商所液化气期货 2020-03-30 上市，所以 PG 序列只有 6 年多，没有完整十年——
+ * 这是市场本身没有该品种，不是数据缺失。
  *
  * 为什么首页坚持用新浪、价差页用东财：
  *   两家对“连续合约”的换月规则不同，2026-11-20 前后价差可达 2.6 美元。
@@ -35,6 +41,13 @@ const LIVE_FILE = path.join(ROOT, 'docs', 'live.json');
 const SECID_BRENT = '112.B00Y';
 const SECID_GASOIL = '112.G00Y';
 const BBL_PER_MT = 7.45;
+
+/* 液化气页（lpg.html）用 */
+const LPG_FILE = path.join(ROOT, 'docs', 'lpg_data.json');
+const SINA_PG =
+  'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=PG0';
+const FX_API = 'https://api.frankfurter.dev/v1/';
+const FX_START = '2016-11-01';   // 往前多留一个月，盖住新浪布伦特起点 2016-11-24
 
 const SINA_KLINE =
   'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=OIL';
@@ -236,6 +249,76 @@ async function fetchKline(secid, minPrice, maxPrice) {
   throw lastErr;
 }
 
+/**
+ * 新浪内盘期货日线：大商所液化气主力连续 PG0。
+ * 字段：d 日期, o/h/l/c, v 成交量, p 持仓量, s 结算价。
+ * 起点固定为 2020-03-30（PG 上市日），之后逐日追加。
+ */
+async function fetchSinaPg() {
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const txt = await fetchText(SINA_PG, 'https://finance.sina.com.cn');
+      const i = txt.indexOf('([');
+      const j = txt.lastIndexOf(']');
+      if (i < 0 || j < 0) throw new Error('新浪 PG 日线返回格式异常');
+      const arr = JSON.parse(txt.slice(i + 1, j + 1));
+      if (!Array.isArray(arr) || !arr.length) throw new Error('新浪 PG 日线数据为空');
+      const out = arr
+        .map((x) => {
+          const settle = parseFloat(x.s);
+          return {
+            date: x.d,
+            open: parseFloat(x.o),
+            high: parseFloat(x.h),
+            low: parseFloat(x.l),
+            close: parseFloat(x.c),
+            volume: parseFloat(x.v) || 0,
+            oi: parseFloat(x.p) || 0,
+            settle: Number.isFinite(settle) && settle > 0 ? settle : null,
+          };
+        })
+        .filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.open > 0 && x.close > 0)
+        .sort((a, b) => (a.date < b.date ? -1 : 1));
+      if (!out.length) throw new Error('新浪 PG 日线解析结果为空');
+      return cleanSeries(out, '新浪液化气PG');
+    } catch (err) {
+      lastErr = err;
+      console.log(`[pg] 第 ${attempt + 1} 次失败：${err.message || err.code || err}`);
+      if (attempt < 2) await sleep(1200 * (attempt + 1));
+    }
+  }
+  throw lastErr;
+}
+
+/**
+ * 美元人民币日汇率：ECB 参考汇率（frankfurter.dev 免费镜像，无需密钥）。
+ * 只取 CNY，区间自 since 起至今日。ECB 只在工作日发布，中国/欧洲假日错位时
+ * 页面按「上一已知值」向前填充，不在归档里造行。
+ */
+async function fetchFxUsdCny(since) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  const url = `${FX_API}${since}..${today}?base=USD&symbols=CNY`;
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const j = JSON.parse(await fetchText(url, 'https://frankfurter.dev/', 30000));
+      const rates = (j && j.rates) || {};
+      const out = Object.keys(rates)
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && rates[d] && rates[d].CNY > 4 && rates[d].CNY < 10)
+        .map((d) => ({ date: d, rate: rates[d].CNY }))
+        .sort((a, b) => (a.date < b.date ? -1 : 1));
+      if (!out.length) throw new Error('汇率数据为空');
+      return out;
+    } catch (err) {
+      lastErr = err;
+      console.log(`[fx] 第 ${attempt + 1} 次失败：${err.message || err.code || err}`);
+      if (attempt < 2) await sleep(1500 * (attempt + 1));
+    }
+  }
+  throw lastErr;
+}
+
 /* ------------------------------------------------------------------ */
 /* 今日开盘价快照（docs/live.json）                                      */
 /* ------------------------------------------------------------------ */
@@ -355,7 +438,9 @@ function loadStore() {
     brent: [],
     emBrent: [],
     gasoil: [],
-    meta: { lastSync: null, lastError: null, brentCount: 0, gasoilCount: 0 },
+    pg: [],
+    fx: [],
+    meta: { lastSync: null, lastError: null, brentCount: 0, gasoilCount: 0, pgCount: 0, fxCount: 0 },
   };
   try {
     if (!fs.existsSync(STORE_FILE)) return empty;
@@ -365,12 +450,16 @@ function loadStore() {
     const rawBrent = Array.isArray(raw.brent) ? raw.brent.filter((r) => r && r.date) : [];
     const rawEm = Array.isArray(raw.emBrent) ? raw.emBrent.filter((r) => r && r.date) : [];
     const rawGs = Array.isArray(raw.gasoil) ? raw.gasoil.filter((r) => r && r.date) : [];
+    const rawPg = Array.isArray(raw.pg) ? raw.pg.filter((r) => r && r.date) : [];
+    const rawFx = Array.isArray(raw.fx) ? raw.fx.filter((r) => r && r.date && r.rate > 0) : [];
     const brent = cleanSeries(rawBrent, '库内 brent');
     const emBrent = cleanSeries(rawEm, '库内 emBrent');
     const gasoil = cleanSeries(rawGs, '库内 gasoil');
+    const pg = cleanSeries(rawPg, '库内 pg');
     LEGACY_DROPPED =
-      rawBrent.length - brent.length + (rawEm.length - emBrent.length) + (rawGs.length - gasoil.length);
-    return { brent, emBrent, gasoil, meta: raw.meta || empty.meta };
+      rawBrent.length - brent.length + (rawEm.length - emBrent.length) + (rawGs.length - gasoil.length) +
+      (rawPg.length - pg.length);
+    return { brent, emBrent, gasoil, pg, fx: rawFx, meta: raw.meta || empty.meta };
   } catch (err) {
     console.error('[store] 读取失败，按空库处理：', err.message);
     return empty;
@@ -461,6 +550,27 @@ function mergeInto(list, rows) {  if (!rows) return 0;
   return added;
 }
 
+/** 汇率是「一日一值」，不像 K 线允许日内刷新：只补新日期，已有日期不动 */
+function mergeFx(list, rows) {
+  if (!rows) return 0;
+  const seen = new Set(list.map((r) => r.date));
+  let added = 0;
+  for (const row of rows) {
+    if (!seen.has(row.date)) {
+      list.push({ date: row.date, rate: row.rate });
+      added++;
+    }
+  }
+  return added;
+}
+
+/** YYYY-MM-DD 平移若干天（UTC 计算，避免时区把日期算歪） */
+function shiftDate(date, days) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 function writeJson(file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.tmp';
@@ -483,7 +593,8 @@ function writeJson(file, obj) {
   await writeLiveSnapshot(stamp);
 
   // 只在数据真的变了才落盘，避免每半小时产生一个无意义提交
-  const fingerprint = (s) => JSON.stringify({ b: s.brent, e: s.emBrent, g: s.gasoil, l: s.meta.lastError });
+  const fingerprint = (s) =>
+    JSON.stringify({ b: s.brent, e: s.emBrent, g: s.gasoil, p: s.pg, f: s.fx, l: s.meta.lastError });
   const before = fingerprint(store);
 
   const run = async (fn, label, key) => {
@@ -503,19 +614,27 @@ function writeJson(file, obj) {
   const r2 = await run(() => fetchKline(SECID_BRENT, 10, 300), '东财布伦特', 'emBrent');
   await sleep(500);
   const r3 = await run(() => fetchKline(SECID_GASOIL, 150, 3000), '东财柴油', 'gasoil');
+  await sleep(500);
+  const r4 = await run(fetchSinaPg, '新浪液化气PG', 'pg');
+  await sleep(500);
+  // 已入库的汇率往前退 10 天再取，用来对齐 ECB 与中国假日错位、修正可能的漏日
+  const fxSince = store.fx.length ? shiftDate(store.fx[store.fx.length - 1].date, -10) : FX_START;
+  const r5 = await run(() => fetchFxUsdCny(fxSince), '汇率USDCNY', 'fx');
 
-  const failed = [r1, r2, r3].filter((r) => !r.ok);
+  const failed = [r1, r2, r3, r4, r5].filter((r) => !r.ok);
 
-  if (failed.length === 3 && !store.brent.length) {
-    console.error('::error::三路数据源全部失败，且本地无历史数据可保留');
+  if (failed.length === 5 && !store.brent.length) {
+    console.error('::error::五路数据源全部失败，且本地无历史数据可保留');
     process.exit(1);
   }
 
   const a1 = mergeInto(store.brent, r1.ok ? r1.value : null);
   const a2 = mergeInto(store.emBrent, r2.ok ? r2.value : null);
   const a3 = mergeInto(store.gasoil, r3.ok ? r3.value : null);
+  const a4 = mergeInto(store.pg, r4.ok ? r4.value : null);
+  const a5 = mergeFx(store.fx, r5.ok ? r5.value : null);
 
-  for (const k of ['brent', 'emBrent', 'gasoil']) {
+  for (const k of ['brent', 'emBrent', 'gasoil', 'pg', 'fx']) {
     store[k].sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
@@ -552,11 +671,13 @@ function writeJson(file, obj) {
 
   store.meta.brentCount = store.brent.length;
   store.meta.gasoilCount = store.gasoil.length;
+  store.meta.pgCount = store.pg.length;
+  store.meta.fxCount = store.fx.length;
 
   // 只有“真的缺了最新一天”才算异常。行情源偶发抖动时重试一次就过得去，
   // 若把这类抖动也写进 lastError，页面会挂一行红字，而数据其实是齐的。
   const lastDateOf = (arr) => (arr && arr.length ? arr[arr.length - 1].date : '');
-  const refDate = ['brent', 'emBrent', 'gasoil']
+  const refDate = ['brent', 'emBrent', 'gasoil', 'pg', 'fx']
     .map((k) => lastDateOf(store[k]))
     .sort()
     .pop();
@@ -567,8 +688,8 @@ function writeJson(file, obj) {
     : null;
 
   console.log(
-    `[sync] 新浪布伦特 +${a1} / 东财布伦特 +${a2} / 柴油 +${a3}` +
-      `　库存：${store.brent.length} ${store.emBrent.length} ${store.gasoil.length}`
+    `[sync] 新浪布伦特 +${a1} / 东财布伦特 +${a2} / 柴油 +${a3} / 液化气PG +${a4} / 汇率 +${a5}` +
+      `　库存：${store.brent.length} ${store.emBrent.length} ${store.gasoil.length} ${store.pg.length} ${store.fx.length}`
   );
 
   if (failedReal.length) console.log(`::warning::部分数据源未取到最新一天：${store.meta.lastError}`);
@@ -577,6 +698,7 @@ function writeJson(file, obj) {
   // 首次运行时 docs/data.json 还不存在，即使数据没变化也必须生成一份，
   // 否则页面打开是空的
   const needInit = !fs.existsSync(PUBLIC_FILE);
+  const needLpgInit = !fs.existsSync(LPG_FILE);
 
   /* 长期无人看管的看门狗 ------------------------------------------------
      最新交易日落后超过 5 个自然日（够覆盖周末和短假），说明抓取链路断了。
@@ -599,7 +721,7 @@ function writeJson(file, obj) {
     }
   };
 
-  if (!changed && !needInit) {
+  if (!changed && !needInit && !needLpgInit) {
     console.log('[store] 数据无变化，不写入、不提交');
     checkStale('无变化');
     return;
@@ -607,10 +729,31 @@ function writeJson(file, obj) {
 
   store.meta.lastSync = stamp;
   writeJson(STORE_FILE, store);
+  // 首页/价差页用的 data.json 不带 pg、fx —— 那是液化气页专用的，另存 lpg_data.json，
+  // 免得把已有页面的首屏数据从 ~900 KB 撑到 1.2 MB
+  const { pg: _pg, fx: _fx, ...pubStore } = store;
   writeJson(PUBLIC_FILE, {
-    ...store,
+    ...pubStore,
     bblPerMt: BBL_PER_MT,
     today: stamp,
+  });
+
+  /* 液化气页专用小文件（docs/lpg_data.json）：
+     只带页面要用的字段——布伦特只留收盘价、汇率压成 [日期, 汇率] 对，
+     避免把近 900 KB 的 data.json 再复制一份。 */
+  writeJson(LPG_FILE, {
+    meta: {
+      lastSync: stamp,
+      today: stamp,
+      pgFirst: store.pg.length ? store.pg[0].date : null,
+      brentFirst: store.brent.length ? store.brent[0].date : null,
+      pgCount: store.pg.length,
+      fxCount: store.fx.length,
+      bblPerTon: 7.33,
+    },
+    brent: store.brent.map((r) => ({ date: r.date, close: r.close })),
+    pg: store.pg,
+    fx: store.fx.map((r) => [r.date, r.rate]),
   });
 
   const newest = store.brent[store.brent.length - 1];
@@ -626,12 +769,16 @@ function writeJson(file, obj) {
       lastDate: tailDate('brent'),
       emLastDate: tailDate('emBrent'),
       gasLastDate: tailDate('gasoil'),
+      pgLastDate: tailDate('pg'),
+      fxLastDate: tailDate('fx'),
       lastSync: stamp,
       lastError: store.meta.lastError || null,
       counts: {
         brent: store.brent.length,
         emBrent: store.emBrent.length,
         gasoil: store.gasoil.length,
+        pg: store.pg.length,
+        fx: store.fx.length,
       },
     });
   } catch (e) {

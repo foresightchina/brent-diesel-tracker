@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>液化气（PG）× 布伦特 · 近十年行情统计</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#fff; --line:#e6e8ec; --line-soft:#eef0f3;
+    --ink:#15181f; --ink-2:#5a6272; --ink-3:#8a92a2;
+    --brand:#1b3a5c; --oil:#b0823c; --pg:#1f7a6b; --up:#c93a35; --down:#12855a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  .wrap{max-width:1120px;margin:0 auto;padding:40px 24px 72px}
+
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:22px}
+  .brand{display:flex;align-items:center;gap:14px}
+  .mark{width:38px;height:38px;border-radius:9px;background:var(--brand);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .mark svg{width:20px;height:20px}
+  h1{font-size:21px;font-weight:650;letter-spacing:-.01em;line-height:1.25}
+  .sub{font-size:12.5px;color:var(--ink-3);margin-top:2px}
+  .status{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2)}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--down);flex:0 0 auto;box-shadow:0 0 0 3px rgba(18,133,90,.12)}
+  .dot.warn{background:#d18b2c;box-shadow:0 0 0 3px rgba(209,139,44,.14)}
+  .dot.err{background:var(--up);box-shadow:0 0 0 3px rgba(201,58,53,.12)}
+
+  .notice{display:flex;gap:10px;align-items:flex-start;background:#fbf8f2;border:1px solid #eee3d0;
+    border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:12px;color:#7a663f;line-height:1.75}
+  .notice b{color:#6b562f;font-weight:650;flex:0 0 auto}
+  .notice span{min-width:0}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;min-width:0}
+  .tabs{display:flex;gap:7px;margin-bottom:18px;flex-wrap:wrap}
+  .tabs a{font-size:12.5px;font-weight:500;padding:7px 15px;border-radius:8px;text-decoration:none;
+    color:var(--ink-2);background:#fff;border:1px solid var(--line);transition:.15s;display:inline-flex;align-items:center;gap:7px}
+  .tabs a:hover{border-color:#c9d1dd;color:var(--ink)}
+  .tabs a.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .tabs a .pip2{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55}
+  .grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px;margin-bottom:16px}
+  .grid>*{min-width:0}
+
+  .hero{padding:26px 28px 24px;position:relative;overflow:hidden}
+  .hero::after{content:"";position:absolute;right:-40px;top:-40px;width:180px;height:180px;border-radius:50%;
+    background:radial-gradient(circle,rgba(31,122,107,.08),transparent 70%)}
+  .label{font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+  .hero-price{display:flex;align-items:baseline;gap:8px;margin:10px 0 2px}
+  .hero-price .v{font-size:50px;font-weight:680;letter-spacing:-.025em;line-height:1}
+  .hero-price .u{font-size:14px;color:var(--ink-3);font-weight:500}
+  .chg{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;margin-top:4px}
+  .chg.up{color:var(--up)} .chg.down{color:var(--down)} .chg.flat{color:var(--ink-3)}
+  .hero-foot{display:flex;gap:26px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
+  .kv .k{font-size:11.5px;color:var(--ink-3)}
+  .kv .v{font-size:15px;font-weight:600;margin-top:1px}
+
+  .snap{padding:22px 24px;min-width:0}
+  .snap-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .rows{display:flex;flex-direction:column;min-width:0}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 0;
+    border-bottom:1px solid var(--line-soft);font-size:13px}
+  .row:last-child{border-bottom:none}
+  .row .k{color:var(--ink-2);white-space:nowrap;display:flex;align-items:center;gap:6px}
+  .row .v{font-weight:600;flex:0 0 auto;text-align:right;white-space:nowrap}
+  .swatch{width:8px;height:8px;border-radius:2px;flex:0 0 auto}
+  .tag{font-size:11px;padding:1px 7px;border-radius:5px;background:#f2f4f7;color:var(--ink-2);font-weight:500;white-space:nowrap}
+
+  .chart-card{padding:22px 24px 14px;margin-bottom:16px}
+  .chart-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px;flex-wrap:wrap}
+  .chart-title{font-size:14px;font-weight:650}
+  .chart-meta{font-size:12px;color:var(--ink-3);margin-top:1px}
+  .legend{display:flex;gap:16px;font-size:11.5px;color:var(--ink-2);margin-top:6px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:10px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+  .legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px);height:0;border-top:2px dashed currentColor}
+  .seg{display:flex;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fafbfc}
+  .seg button{border:none;background:transparent;font:inherit;font-size:12px;color:var(--ink-2);
+    padding:5px 11px;cursor:pointer;border-right:1px solid var(--line);transition:.15s}
+  .seg button:last-child{border-right:none}
+  .seg button:hover{background:#f1f3f6;color:var(--ink)}
+  .seg button.on{background:var(--brand);color:#fff}
+  #chartA{width:100%;height:auto;display:block;overflow:visible}
+  #chartB{width:100%;height:auto;display:block;overflow:visible;margin-top:6px}
+  .tip{position:fixed;pointer-events:none;background:var(--brand);color:#fff;font-size:11.5px;
+    padding:7px 10px;border-radius:6px;line-height:1.6;opacity:0;transition:opacity .12s;z-index:20;white-space:nowrap}
+  .tip.on{opacity:1}
+  .tip .r{color:rgba(255,255,255,.72)}
+
+  .table-card{padding:0;overflow:hidden}
+  .table-head{display:flex;align-items:center;justify-content:space-between;padding:20px 24px 14px;gap:16px;flex-wrap:wrap}
+  .tbl-scroll{max-height:560px;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  thead th{position:sticky;top:0;background:#fafbfc;z-index:2;font-weight:600;font-size:11.5px;letter-spacing:.04em;
+    color:var(--ink-3);text-align:right;padding:9px 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);white-space:nowrap}
+  thead th:first-child{text-align:left;padding-left:24px}
+  thead th:last-child{padding-right:24px}
+  tbody td{padding:10px 14px;text-align:right;border-bottom:1px solid var(--line-soft);white-space:nowrap}
+  tbody td:first-child{text-align:left;padding-left:24px}
+  tbody td:last-child{padding-right:24px}
+  tbody tr:hover td{background:#fafbfc}
+  .d-date{font-weight:600;color:var(--ink)}
+  .d-week{color:var(--ink-3);font-size:11.5px;margin-left:7px}
+  .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--ink-3)}
+  .more{padding:14px;text-align:center;border-top:1px solid var(--line-soft)}
+  .more button{font:inherit;font-size:12.5px;color:var(--brand);background:#f7f9fb;border:1px solid var(--line);
+    border-radius:7px;padding:7px 18px;cursor:pointer}
+  .more button:hover{background:#eef2f7}
+  .empty{padding:56px 24px;text-align:center;color:var(--ink-3);font-size:13px}
+  .year-tbl table{font-size:12.5px}
+  .year-tbl .tbl-scroll{max-height:none;overflow-x:auto}
+
+  footer{margin-top:26px;font-size:12px;color:var(--ink-3);line-height:1.85}
+  footer b{color:var(--ink-2);font-weight:600}
+  .sep{height:1px;background:var(--line);margin:18px 0 14px}
+  .sign{margin-top:16px;padding-top:13px;border-top:1px solid var(--line);display:flex;align-items:center;
+    justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3);letter-spacing:.02em}
+  .sign .by{color:var(--ink);font-weight:650;font-size:12.5px;letter-spacing:.08em}
+
+  @media (max-width:820px){
+    .wrap{padding:24px 16px 56px}
+    .grid{grid-template-columns:1fr}
+    .hero{padding:22px 20px}
+    .hero-price .v{font-size:44px}
+    .snap{padding:20px 18px}
+    .chart-card{padding:18px 14px 10px}
+    .table-head{padding:18px 16px 12px}
+    table{font-size:12.5px}
+    thead th,tbody td{padding:9px 8px}
+    thead th:first-child,tbody td:first-child{padding-left:14px}
+    thead th:last-child,tbody td:last-child{padding-right:14px}
+    .d-week{display:none}
+    .seg button{padding:5px 9px;font-size:11.5px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.2c2.9 3.1 5.4 5.9 5.4 9.1a5.4 5.4 0 0 1-10.8 0c0-3.2 2.5-6 5.4-9.1z"/><path d="M9.2 14.6c0-1.9 1.1-3.1 2.8-4.9"/>
+        </svg>
+      </div>
+      <div>
+        <h1>液化气（PG）× 布伦特 · 近十年行情统计</h1>
+        <div class="sub">大商所液化气期货主力连续 · 布伦特收盘折元/吨 · 每交易日自动归档，样本自 2016-11 起（PG 自 2020-03-30 上市起）</div>
+      </div>
+    </div>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">正在同步…</span></div>
+  </header>
+
+  <nav class="tabs">
+    <a href="index.html"><span class="pip2"></span>布伦特开盘价</a>
+    <a href="spread.html"><span class="pip2"></span>布伦特 × 柴油价差</a>
+    <a href="lpg.html" class="on"><span class="pip2"></span>液化气 × 布伦特</a>
+  </nav>
+
+  <div class="notice">
+    <b>口径</b>
+    <span>液化气取大商所 PG 主力连续（新浪 PG0 日线，收盘价，元/吨）；布伦特取新浪 OIL 收盘（与首页同源）。布伦特折元/吨 = Brent 收盘 × 7.33 桶/吨 × USD/CNY（ECB 参考汇率）。比值 = PG 收盘 ÷ 布伦特折元/吨，1.00 即液化气吨价与原油吨价持平，低于 1 为折价、高于 1 为溢价。
+    <b>样本长度</b>：PG 期货 2020-03-30 才上市，所以期货段只有 6 年多，不存在 2016–2020 的 PG 行情；布伦特线可回溯至 2016-11。页面标题沿用「近十年」，但图中较早一段只有布伦特一条线，不会拿别的东西冒充液化气。
+    <b>暂缺口径</b>：沙特 CP、FEI 丙烷、石脑油 MOPJ、华南民用气现货、VLGC 运费都属付费数据、没有免费自动接口，目前不在本页；因此本页只能回答「液化气相对原油的贵贱」，回答不了「丙烷对石脑油的化工利润」。</span>
+  </div>
+
+  <div class="grid">
+    <section class="card hero">
+      <div class="label">液化气期货主力（PG）</div>
+      <div class="hero-price">
+        <span class="v num" id="heroVal">—</span>
+        <span class="u">元 / 吨</span>
+      </div>
+      <div class="chg flat" id="heroSub">加载中…</div>
+      <div class="hero-foot">
+        <div class="kv"><div class="k">交易日</div><div class="v" id="asOf">—</div></div>
+        <div class="kv"><div class="k">布伦特收盘</div><div class="v num" id="fBrent">—</div></div>
+        <div class="kv"><div class="k">布伦特折元/吨</div><div class="v num" id="fBrentCny">—</div></div>
+        <div class="kv"><div class="k">PG ÷ 布伦特（吨价）</div><div class="v num" id="fRatio">—</div></div>
+      </div>
+    </section>
+
+    <section class="card snap">
+      <div class="snap-head">
+        <div class="label">比价统计（PG 上市以来全样本）</div>
+        <span class="tag" id="freshTag">—</span>
+      </div>
+      <div class="rows">
+        <div class="row"><span class="k"><i class="swatch" style="background:#1f7a6b"></i>当前比值</span><span class="v num" id="rRatio">—</span></div>
+        <div class="row"><span class="k">全样本均值</span><span class="v num" id="rMean">—</span></div>
+        <div class="row"><span class="k">±1σ 区间</span><span class="v num" id="rSigma">—</span></div>
+        <div class="row"><span class="k">当前所处分位</span><span class="v num" id="rPct">—</span></div>
+        <div class="row"><span class="k">USD/CNY</span><span class="v num" id="rFx">—</span></div>
+        <div class="row"><span class="k">已归档交易日（PG）</span><span class="v num" id="rDays">—</span></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div>
+        <div class="chart-title">价格对照（同币种吨价）</div>
+        <div class="chart-meta" id="chartAMeta">—</div>
+        <div class="legend">
+          <span><i style="background:#1f7a6b"></i>液化气 PG 主力收盘（元/吨）</span>
+          <span><i style="background:#b0823c"></i>布伦特折元/吨（Brent × 7.33 × 汇率）</span>
+        </div>
+      </div>
+      <div class="seg" id="seg">
+        <button data-r="250">近 1 年</button>
+        <button data-r="750">近 3 年</button>
+        <button data-r="0" class="on">全部</button>
+      </div>
+    </div>
+    <svg id="chartA" viewBox="0 0 960 320" preserveAspectRatio="none"></svg>
+    <svg id="chartB" viewBox="0 0 960 176" preserveAspectRatio="none"></svg>
+  </section>
+
+  <section class="card table-card year-tbl" style="margin-bottom:16px">
+    <div class="table-head">
+      <div class="chart-title">年度统计</div>
+      <div class="chart-meta" id="yearMeta">—</div>
+    </div>
+    <div class="tbl-scroll">
+      <table>
+        <thead>
+          <tr><th>年份</th><th>交易日</th><th>开盘</th><th>最高</th><th>最低</th><th>收盘</th><th>年度涨跌</th><th>年均价</th><th>年均比值</th></tr>
+        </thead>
+        <tbody id="yearBody">
+          <tr><td colspan="9" class="empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card table-card">
+    <div class="table-head">
+      <div class="chart-title">日线台账</div>
+      <div class="chart-meta" id="tableMeta">—</div>
+    </div>
+    <div class="tbl-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>交易日</th><th>PG 收盘（元/吨）</th><th>涨跌</th><th>结算</th><th>成交量（手）</th><th>持仓（手）</th><th>布伦特收盘（美元/桶）</th><th>布伦特折元/吨</th><th>比值</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="9" class="empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="more" id="moreWrap" style="display:none">
+      <button id="moreBtn">加载更多</button>
+    </div>
+  </section>
+
+  <footer>
+    <div class="sep"></div>
+    <div><b>数据来源</b>　PG 取新浪财经内盘期货日线 PG0（大商所液化气主力连续，收盘/结算/成交/持仓）；布伦特取新浪财经 OIL 日线收盘（与首页「布伦特开盘价」同一来源，两页布伦特数字一致）；汇率取欧洲央行参考汇率（经 frankfurter.dev 镜像，美元兑人民币）。归档由 GitHub Actions 每 30 分钟同步一次，并落盘 <code>docs/lpg_data.json</code>。</div>
+    <div><b>折算与比值</b>　布伦特折元/吨 = 布伦特收盘（美元/桶）× 7.33 桶/吨 × USD/CNY。液化气：原油的吨价比值 = PG 收盘 ÷ 布伦特折元/吨。均值与 ±1σ 为 PG 上市以来（2020-03-30 起）全样本的算术统计，不随上方「近 1 年 / 近 3 年 / 全部」切换而改变——不同窗口的均值不具备可比性，所以只给一套全样本基准。分位 = 样本中不高于当日比值的交易日占比。</div>
+    <div><b>为什么用布伦特、以及它管不到的地方</b>　布伦特是液化气的上游能源成本锚：液化气来自炼厂副产与天然气处理，原油强弱决定了它的成本地板，所以用布伦特折吨价做分母足够回答「液化气相对原油贵不贵」。但液化气有自己的季节性（冬季民用取暖）、化工需求（PDH 丙烷脱氢）与运费（VLGC），离原油走势阶段性脱钩是常态；想解释这些，需要沙特 CP、FEI 丙烷与石脑油 MOPJ 价差——均为付费数据，本页暂缺，未用近似值替代。</div>
+    <div><b>连续合约</b>　PG0 为主力连续合约，换月时会出现跳空，属正常现象；年度统计的「年度涨跌」按年内首个交易日收盘对最后一个交易日收盘计算，跨年不结转。</div>
+    <div class="sign">
+      <span>行情数据归交易所及数据提供方所有，本页仅作记录与研究之用，不构成交易建议</span>
+      <span class="by">BRETT 个人授权制作</span>
+    </div>
+  </footer>
+</div>
+
+<div class="tip" id="tip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (n, d = 2) => (n === null || n === undefined || !isFinite(n)) ? '—' : Number(n).toFixed(d);
+const fmtInt = (n) => (n === null || n === undefined || !isFinite(n)) ? '—' : Math.round(n).toLocaleString('zh-CN');
+const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const PAGE = 100;
+const BBL_PER_TON = 7.33;
+
+let TIMELINE = [];   // 升序：{date, b(收盘), fx, brentCny, p(PG 行|null), ratio}
+let PG_ROWS = [];    // 有 PG 的日期，升序
+let STAT = null;     // {mean, sd, n, min, max}
+let RANGE = 0;
+let LIMIT = PAGE;
+
+const weekday = (s) => { const d = new Date(s + 'T00:00:00'); return isNaN(d) ? '' : WEEK[d.getDay()]; };
+
+/* ---------------- 顶部 ---------------- */
+function setStatus(kind, text){
+  $('dot').className = 'dot' + (kind === 'ok' ? '' : kind === 'warn' ? ' warn' : ' err');
+  $('statusText').textContent = text;
+}
+
+function expectedTradeDate(){
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const d = new Date(Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate()));
+  if (bj.getUTCHours() < 16) d.setUTCDate(d.getUTCDate() - 1);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function renderTop(meta){
+  if (!PG_ROWS.length){
+    setStatus('err', '暂无可用数据');
+    return;
+  }
+  const last = PG_ROWS[PG_ROWS.length - 1];
+  const prev = PG_ROWS.length > 1 ? PG_ROWS[PG_ROWS.length - 2] : null;
+  const chg = prev ? last.p.close - prev.p.close : null;
+  const chgRate = prev && prev.p.close ? chg / prev.p.close * 100 : null;
+
+  $('heroVal').textContent = fmtInt(last.p.close);
+  const el = $('heroSub');
+  if (chg === null){
+    el.className = 'chg flat';
+    el.textContent = `${last.date} ${weekday(last.date)}`;
+  } else {
+    const s = chg >= 0 ? 'up' : 'down';
+    el.className = 'chg ' + s;
+    el.textContent = `${chg >= 0 ? '+' : ''}${fmtInt(chg)}（${chg >= 0 ? '+' : ''}${fmt(chgRate)}%）　·　${last.date} ${weekday(last.date)}`;
+  }
+  $('asOf').textContent = last.date + ' ' + weekday(last.date);
+  $('fBrent').textContent = fmt(last.b);
+  $('fBrentCny').textContent = fmt(last.brentCny, 0);
+  $('fRatio').textContent = fmt(last.ratio);
+
+  $('rRatio').textContent = fmt(last.ratio);
+  $('rMean').textContent = fmt(STAT.mean);
+  $('rSigma').textContent = fmt(STAT.mean - STAT.sd) + ' – ' + fmt(STAT.mean + STAT.sd);
+  $('rPct').textContent = pctOf(last.ratio) + '%';
+  $('rFx').textContent = fmt(last.fx, 4);
+  $('rDays').textContent = PG_ROWS.length.toLocaleString('zh-CN');
+
+  const exp = expectedTradeDate();
+  const gap = Math.round((new Date(exp) - new Date(last.date)) / 86400000);
+  const stale = last.date < exp;
+  $('freshTag').textContent = gap <= 0 ? '今日' : gap === 1 ? '上一交易日' : `${gap} 个自然日前`;
+  $('freshTag').style.background = stale ? 'rgba(209,139,44,.12)' : '#f2f4f7';
+  $('freshTag').style.color = stale ? '#a5701f' : 'var(--ink-2)';
+
+  const arch = meta.lastSync ? '归档 ' + String(meta.lastSync).slice(0, 16) : '归档 —';
+  // 布伦特在 PG 收盘后（或次日凌晨）才更新，PG 比它晚一天属于正常——
+  // 只有当 PG 自身落后于应到的交易日才告警
+  if (stale) setStatus('warn', `PG 归档停在 ${last.date}，按交易日历应有 ${exp}	·	${arch}`);
+  else if (meta.lastError) setStatus('warn', '部分数据源同步异常	·	' + arch);
+  else setStatus('ok', arch);
+}
+
+/* ---------------- 统计 ---------------- */
+function pctOf(v){
+  if (!STAT || !STAT.n) return '—';
+  let c = 0;
+  for (const r of PG_ROWS) if (r.ratio <= v) c++;
+  return (c / STAT.n * 100).toFixed(1);
+}
+
+/* ---------------- 图表 ---------------- */
+function niceStep(rough){
+  const p = Math.pow(10, Math.floor(Math.log10(rough)));
+  const r = rough / p;
+  const m = r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10;
+  return m * p;
+}
+
+function inRange(){
+  return RANGE > 0 ? TIMELINE.slice(-RANGE) : TIMELINE.slice();
+}
+
+function drawAll(){
+  if (!TIMELINE.length){
+    $('chartA').innerHTML = `<text x="480" y="160" text-anchor="middle" fill="#8a92a2" font-size="13">暂无数据</text>`;
+    $('chartB').innerHTML = '';
+    $('chartAMeta').textContent = '—';
+    return;
+  }
+  const src = inRange();
+  drawPrice(src);
+  drawRatio(src);
+}
+
+function segments(rows, X, Y, getter){
+  const segs = [];
+  let cur = [];
+  rows.forEach((r, i) => {
+    const v = getter(r);
+    if (v === null || v === undefined || !isFinite(v)){
+      if (cur.length){ segs.push(cur); cur = []; }
+      return;
+    }
+    cur.push([X(i), Y(v)]);
+  });
+  if (cur.length) segs.push(cur);
+  return segs;
+}
+
+function strokeSegs(svg, segs, color, width){
+  for (const seg of segs){
+    if (seg.length === 1){
+      svg.insertAdjacentHTML('beforeend', `<circle cx="${seg[0][0]}" cy="${seg[0][1]}" r="2" fill="${color}"/>`);
+    } else {
+      svg.insertAdjacentHTML('beforeend',
+        `<polyline points="${seg.map(p => p.join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${width}"
+          stroke-linejoin="round" stroke-linecap="round"/>`);
+    }
+  }
+}
+
+function drawPrice(src){
+  const svg = $('chartA');
+  const W = 960, H = 320, PL = 56, PR = 16, PT = 18, PB = 28;
+  const n = src.length;
+  svg.innerHTML = '';
+
+  const vals = [];
+  for (const r of src){
+    if (r.brentCny != null) vals.push(r.brentCny);
+    if (r.p) vals.push(r.p.close);
+  }
+  if (!vals.length) return;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.1 || Math.max(1, hi * 0.02);
+  lo -= pad; hi += pad;
+  let step = niceStep((hi - lo) / 4);
+  while ((hi - lo) / step > 7) step *= 2;
+
+  const X = (i) => n === 1 ? (PL + (W - PL - PR) / 2) : PL + i * (W - PL - PR) / (n - 1);
+  const Y = (v) => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
+
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step){
+    const y = Y(v);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#eef0f3"/>
+       <text x="${PL - 10}" y="${y + 4}" text-anchor="end" fill="#8a92a2" font-size="11">${fmtInt(v)}</text>`);
+  }
+
+  strokeSegs(svg, segments(src, X, Y, r => r.brentCny), '#b0823c', 1.6);
+  strokeSegs(svg, segments(src, X, Y, r => r.p ? r.p.close : null), '#1f7a6b', 1.9);
+
+  const last = src[n - 1];
+  if (last.brentCny != null){
+    svg.insertAdjacentHTML('beforeend', `<circle cx="${X(n - 1)}" cy="${Y(last.brentCny)}" r="3.4" fill="#b0823c"/>`);
+  }
+  if (last.p){
+    svg.insertAdjacentHTML('beforeend', `<circle cx="${X(n - 1)}" cy="${Y(last.p.close)}" r="3.6" fill="#1f7a6b"/>`);
+  }
+
+  const xs = Math.max(1, Math.ceil(n / 7));
+  src.forEach((r, i) => {
+    if (i % xs !== 0 && i !== n - 1) return;
+    svg.insertAdjacentHTML('beforeend',
+      `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" fill="#8a92a2" font-size="10.5">${r.date.slice(2)}</text>`);
+  });
+
+  $('chartAMeta').textContent = `${src[0].date} 至 ${src[n - 1].date} · ${n} 个交易日 · 下方曲线为 PG ÷ 布伦特折元/吨，虚线为全样本均值与 ±1σ`;
+
+  const tip = $('tip');
+  svg.onmousemove = (e) => {
+    const rect = svg.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / rect.width * W;
+    let best = 0, bd = Infinity;
+    src.forEach((r, i) => { const d = Math.abs(X(i) - sx); if (d < bd){ bd = d; best = i; } });
+    const r = src[best];
+    tip.className = 'tip on';
+    tip.innerHTML = `<b>${r.date}</b><br>` +
+      `布伦特 ${fmt(r.b)} ${r.brentCny != null ? '→ ' + fmtInt(r.brentCny) + ' 元/吨' : ''}<br>` +
+      (r.p ? `液化气 PG ${fmtInt(r.p.close)} 元/吨<br>` : '<span class="r">液化气尚未上市</span><br>') +
+      (r.ratio != null ? `比值 ${fmt(r.ratio)}` : '');
+    tip.style.left = Math.min(e.clientX + 12, innerWidth - 230) + 'px';
+    tip.style.top = Math.max(8, e.clientY - 70) + 'px';
+  };
+  svg.onmouseleave = () => { tip.className = 'tip'; };
+}
+
+function drawRatio(src){
+  const svg = $('chartB');
+  const W = 960, H = 176, PL = 56, PR = 62, PT = 14, PB = 24;
+  svg.innerHTML = '';
+  const rows = src.filter(r => r.ratio != null);
+  const n = rows.length;
+  if (!n) return;
+
+  const vals = rows.map(r => r.ratio);
+  const lo0 = Math.min(...vals, STAT.mean - STAT.sd);
+  const hi0 = Math.max(...vals, STAT.mean + STAT.sd);
+  const pad = (hi0 - lo0) * 0.12 || 0.05;
+  const lo = lo0 - pad, hi = hi0 + pad;
+  const step = niceStep((hi - lo) / 3);
+
+  const X = (i) => n === 1 ? (PL + (W - PL - PR) / 2) : PL + i * (W - PL - PR) / (n - 1);
+  const Y = (v) => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
+
+  // ±1σ 区间带
+  const yHi = Y(STAT.mean + STAT.sd), yLo = Y(STAT.mean - STAT.sd);
+  svg.insertAdjacentHTML('beforeend',
+    `<rect x="${PL}" y="${yHi}" width="${W - PL - PR}" height="${Math.max(1, yLo - yHi)}" fill="rgba(27,58,92,.06)"/>`);
+
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step){
+    const y = Y(v);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#eef0f3"/>
+       <text x="${PL - 10}" y="${y + 4}" text-anchor="end" fill="#8a92a2" font-size="10.5">${fmt(v)}</text>`);
+  }
+
+  // 均值线与 ±1σ 虚线：文字放在右侧留白里，不压线、不压数据
+  const drawRef = (v, label) => {
+    const y = Y(v);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#1b3a5c" stroke-opacity=".35" stroke-width="1" stroke-dasharray="4 4"/>` +
+      `<text x="${W - PR + 7}" y="${y + 3.5}" text-anchor="start" fill="#5a6272" font-size="10">${label} ${fmt(v)}</text>`);
+  };
+  drawRef(STAT.mean + STAT.sd, '+1σ');
+  drawRef(STAT.mean, '均值');
+  drawRef(STAT.mean - STAT.sd, '−1σ');
+
+  strokeSegs(svg, segments(rows, X, Y, r => r.ratio), '#1f7a6b', 1.6);
+  svg.insertAdjacentHTML('beforeend', `<circle cx="${X(n - 1)}" cy="${Y(rows[n - 1].ratio)}" r="3.4" fill="#1f7a6b"/>`);
+
+  const xs = Math.max(1, Math.ceil(n / 7));
+  rows.forEach((r, i) => {
+    if (i % xs !== 0 && i !== n - 1) return;
+    svg.insertAdjacentHTML('beforeend',
+      `<text x="${X(i)}" y="${H - 4}" text-anchor="middle" fill="#8a92a2" font-size="10.5">${r.date.slice(2)}</text>`);
+  });
+
+  const tip2 = $('tip');
+  svg.onmousemove = (e) => {
+    const rect = svg.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / rect.width * W;
+    let best = 0, bd = Infinity;
+    rows.forEach((r, i) => { const d = Math.abs(X(i) - sx); if (d < bd){ bd = d; best = i; } });
+    const r = rows[best];
+    tip2.className = 'tip on';
+    tip2.innerHTML = `<b>${r.date}</b><br>PG ${fmtInt(r.p.close)} 元/吨　布伦特折 ${fmtInt(r.brentCny)} 元/吨<br>` +
+      `比值 ${fmt(r.ratio)}　<span class="r">分位 ${pctOf(r.ratio)}%</span>`;
+    tip2.style.left = Math.min(e.clientX + 12, innerWidth - 250) + 'px';
+    tip2.style.top = Math.max(8, e.clientY - 70) + 'px';
+  };
+  svg.onmouseleave = () => { tip2.className = 'tip'; };
+}
+
+/* ---------------- 年度统计 ---------------- */
+function renderYearly(){
+  const byYear = new Map();
+  for (const r of PG_ROWS){
+    const y = r.date.slice(0, 4);
+    if (!byYear.has(y)) byYear.set(y, []);
+    byYear.get(y).push(r);
+  }
+  const years = [...byYear.keys()].sort().reverse();
+  if (!years.length){
+    $('yearBody').innerHTML = '<tr><td colspan="9" class="empty">暂无数据</td></tr>';
+    return;
+  }
+  $('yearMeta').textContent = `共 ${years.length} 个年度，按年份倒序`;
+
+  $('yearBody').innerHTML = years.map(y => {
+    const rows = byYear.get(y);
+    const first = rows[0].p, last = rows[rows.length - 1].p;
+    const hi = Math.max(...rows.map(r => r.p.high));
+    const lo = Math.min(...rows.map(r => r.p.low));
+    const chg = first.open ? (last.close - first.open) / first.open * 100 : null;
+    const avg = rows.reduce((s, r) => s + r.p.close, 0) / rows.length;
+    const rs = rows.filter(r => r.ratio != null);
+    const avgR = rs.length ? rs.reduce((s, r) => s + r.ratio, 0) / rs.length : null;
+    const cls = chg === null ? '' : chg >= 0 ? 'up' : 'down';
+    return `<tr>
+      <td><span class="d-date">${y}</span>${y === String(new Date().getFullYear()) ? '<span class="d-week">年初至今</span>' : ''}</td>
+      <td class="num">${rows.length}</td>
+      <td class="num">${fmtInt(first.open)}</td>
+      <td class="num">${fmtInt(hi)}</td>
+      <td class="num">${fmtInt(lo)}</td>
+      <td class="num">${fmtInt(last.close)}</td>
+      <td class="num ${cls}" style="font-weight:600">${chg === null ? '—' : (chg >= 0 ? '+' : '') + fmt(chg) + '%'}</td>
+      <td class="num">${fmtInt(avg)}</td>
+      <td class="num">${fmt(avgR)}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ---------------- 日线台账 ---------------- */
+function renderTable(){
+  const tb = $('tbody');
+  $('tableMeta').textContent = PG_ROWS.length ? `共 ${PG_ROWS.length.toLocaleString('zh-CN')} 个交易日，按时间倒序` : '';
+
+  if (!PG_ROWS.length){
+    tb.innerHTML = '<tr><td colspan="9" class="empty">暂无数据</td></tr>';
+    $('moreWrap').style.display = 'none';
+    return;
+  }
+
+  const desc = PG_ROWS.slice().reverse();
+  const rows = desc.slice(0, LIMIT);
+  const idxOf = new Map(PG_ROWS.map((r, i) => [r.date, i]));
+
+  tb.innerHTML = rows.map((r) => {
+    const i = idxOf.get(r.date);
+    const prev = i > 0 ? PG_ROWS[i - 1] : null;
+    const chg = prev ? r.p.close - prev.p.close : null;
+    const chgRate = prev && prev.p.close ? chg / prev.p.close * 100 : null;
+    const cls = chg === null ? 'flat' : chg >= 0 ? 'up' : 'down';
+    const chgText = chg === null ? '—' : `${chg >= 0 ? '+' : ''}${fmtInt(chg)}（${chg >= 0 ? '+' : ''}${fmt(chgRate)}%）`;
+    return `<tr>
+      <td><span class="d-date">${r.date}</span><span class="d-week">${weekday(r.date)}</span></td>
+      <td class="num"><b>${fmtInt(r.p.close)}</b></td>
+      <td class="num ${cls}">${chgText}</td>
+      <td class="num" style="color:var(--ink-2)">${fmtInt(r.p.settle)}</td>
+      <td class="num" style="color:var(--ink-2)">${fmtInt(r.p.volume)}</td>
+      <td class="num" style="color:var(--ink-2)">${fmtInt(r.p.oi)}</td>
+      <td class="num">${fmt(r.b)}</td>
+      <td class="num">${fmtInt(r.brentCny)}</td>
+      <td class="num" style="font-weight:600">${fmt(r.ratio)}</td>
+    </tr>`;
+  }).join('');
+
+  const rest = desc.length - rows.length;
+  $('moreWrap').style.display = rest > 0 ? '' : 'none';
+  $('moreBtn').textContent = `加载更多（还有 ${rest.toLocaleString('zh-CN')} 个交易日）`;
+}
+
+/* ---------------- 组装 ---------------- */
+function ingest(data){
+  const brent = Array.isArray(data.brent) ? data.brent : [];
+  const pg = Array.isArray(data.pg) ? data.pg : [];
+  const fx = (Array.isArray(data.fx) ? data.fx : []).slice().sort((a, b) => a[0] < b[0] ? -1 : 1);
+
+  const bMap = new Map();
+  for (const r of brent) if (r && r.date && r.close > 0) bMap.set(r.date, r.close);
+  const pMap = new Map();
+  for (const r of pg) if (r && r.date && r.close > 0) pMap.set(r.date, r);
+
+  // 统一时间轴：布伦特（2016-11 起）+ PG（2020-03 起）日期并集，去掉周末
+  const dateSet = new Set([...bMap.keys(), ...pMap.keys()]);
+  const dates = [...dateSet].filter(d => {
+    const w = new Date(d + 'T00:00:00Z').getUTCDay();
+    return w !== 0 && w !== 6;
+  }).sort();
+
+  // 汇率前填：ECB 只在工作日发布，遇到两边假日错位就沿用一个已知值
+  let fi = 0, lastFx = null;
+  const fxOf = (d) => {
+    while (fi < fx.length && fx[fi][0] <= d){ lastFx = fx[fi][1]; fi++; }
+    return lastFx;
+  };
+
+  TIMELINE = [];
+  PG_ROWS = [];
+  for (const d of dates){
+    const b = bMap.has(d) ? bMap.get(d) : null;
+    const rate = fxOf(d);
+    const p = pMap.has(d) ? pMap.get(d) : null;
+    const brentCny = (b != null && rate) ? b * BBL_PER_TON * rate : null;
+    const ratio = (p && brentCny) ? p.close / brentCny : null;
+    const row = { date: d, b, fx: rate, brentCny, p, ratio };
+    TIMELINE.push(row);
+    if (p) PG_ROWS.push(row);
+  }
+
+  const ratios = PG_ROWS.filter(r => r.ratio != null).map(r => r.ratio);
+  if (ratios.length){
+    const mean = ratios.reduce((s, v) => s + v, 0) / ratios.length;
+    const varSum = ratios.reduce((s, v) => s + (v - mean) * (v - mean), 0);
+    const sd = Math.sqrt(varSum / ratios.length);
+    STAT = { mean, sd, n: ratios.length, min: Math.min(...ratios), max: Math.max(...ratios) };
+  } else {
+    STAT = { mean: null, sd: null, n: 0, min: null, max: null };
+  }
+
+  renderTop(data.meta || {});
+  if (!STAT.n){
+    setStatus('err', '没有可配对的交易日（PG 与布伦特无重叠）');
+    return;
+  }
+  drawAll();
+  renderYearly();
+  renderTable();
+}
+
+$('seg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  [...$('seg').children].forEach(b => b.classList.toggle('on', b === btn));
+  RANGE = Number(btn.dataset.r) || 0;
+  drawAll();
+});
+$('moreBtn').addEventListener('click', () => { LIMIT += PAGE; renderTable(); });
+
+(async () => {
+  try {
+    const r = await fetch('./lpg_data.json?_=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    ingest(data);
+  } catch (e) {
+    setStatus('err', '数据加载失败：' + (e && e.message ? e.message : e));
+  }
+})();
+</script>
+</body>
+</html>
