@@ -9,10 +9,15 @@
  *   gasoil   东方财富 112.G00Y ICE 低硫柴油 → 价差页 spread.html 使用
  *   pg       新浪内盘期货日线 PG0（大商所液化气主力连续）→ 液化气页 lpg.html 使用
  *   fx       美元人民币（ECB 参考汇率，经 frankfurter.dev）→ 液化气页折算用
+ *   coke     生意社「能源大宗商品涨跌榜」日榜里的石油焦价格 → 石油焦页 coke.html 使用
  *
  * 液化气页输出 docs/lpg_data.json（PG + 布伦特收盘 + 汇率），与 spread 页互不依赖。
  * 大商所液化气期货 2020-03-30 上市，所以 PG 序列只有 6 年多，没有完整十年——
  * 这是市场本身没有该品种，不是数据缺失。
+ *
+ * 石油焦没有期货，只有生意社每日基准价（山东 合格品，元/吨）；其日榜只保留
+ * 2018-01-02 起，所以 coke 序列约 9 年，2016-12~2017-12 无免费日线（不是漏抓）。
+ * 石油焦页输出 docs/coke_data.json（石油焦 + 布伦特收盘 + 汇率）。
  *
  * 为什么首页坚持用新浪、价差页用东财：
  *   两家对“连续合约”的换月规则不同，2026-11-20 前后价差可达 2.6 美元。
@@ -44,6 +49,9 @@ const BBL_PER_MT = 7.45;
 
 /* 液化气页（lpg.html）用 */
 const LPG_FILE = path.join(ROOT, 'docs', 'lpg_data.json');
+/* 石油焦页（coke.html）用 */
+const COKE_FILE = path.join(ROOT, 'docs', 'coke_data.json');
+const COKE_DAILY = 'https://top.100ppi.com/zdb/detail-day-';
 const SINA_PG =
   'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=PG0';
 // 新浪 PG0 分时（当日全量分钟线，含夜盘 21:00–23:00 与日盘 9:00–15:00）
@@ -475,6 +483,89 @@ async function fetchFxUsdCny(since) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 石油焦：生意社「能源大宗商品涨跌榜」日榜                                 */
+/* ------------------------------------------------------------------ */
+
+let PPI_COOKIE = '';
+
+function get100ppi(url, cookie) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      {
+        agent: false,
+        headers: {
+          'User-Agent': UA,
+          Accept: 'text/html,*/*',
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+        timeout: 20000,
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error('生意社返回 HTTP ' + res.statusCode));
+        }
+        let s = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (s += c));
+        res.on('end', () => resolve(s));
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('生意社请求超时')));
+    req.on('error', reject);
+  });
+}
+
+/** 生意社文章页有 JS 挑战：首次返回小页面，里面给出 HW_CHECK 值，带上 Cookie 再取一次 */
+async function fetch100ppi(url) {
+  let s = await get100ppi(url, PPI_COOKIE);
+  if (s.length < 3000) {
+    const m = s.match(/_0x2\s*=\s*"([0-9a-f]{16,})"/);
+    if (m) {
+      PPI_COOKIE = 'HW_CHECK=' + m[1];
+      s = await get100ppi(url, PPI_COOKIE);
+    }
+  }
+  return s;
+}
+
+/** 解析日榜页面：返回 { date, price } 或 null。只认名称恰为「石油焦」的行（排除煅烧石油焦）。 */
+function parseCokePage(html) {
+  const tm = String(html || '').match(/<title>\s*(?:能源)?大宗榜\((\d{4})年(\d{1,2})月(\d{1,2})日\)/);
+  if (!tm) return null;
+  const date = `${tm[1]}-${String(tm[2]).padStart(2, '0')}-${String(tm[3]).padStart(2, '0')}`;
+  const rows = String(html).match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || [];
+  for (const r of rows) {
+    if (!/>石油焦<\/a>/.test(r)) continue;
+    const cells = (r.match(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g) || []).map((c) =>
+      c.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+    );
+    const price = Number(String(cells[3] || '').replace(/,/g, ''));
+    if (cells[0] === '石油焦' && cells[4] === '元/吨' && isFinite(price) && price > 300 && price < 30000) {
+      return { date, price };
+    }
+  }
+  return null;
+}
+
+/**
+ * 增量抓一天：日榜 URL 用的是「上一交易日」的日期（如 2026-1216 的页面是 12-17 的行情），
+ * 所以以上一条已知日期套 URL，正好取到下一条。
+ * 当天 17:00 前后才发布；未发布返回 null（不是错误）。
+ */
+async function fetchCokeNext(lastDate) {
+  if (!lastDate) return null;
+  const key = lastDate.slice(0, 4) + '-' + lastDate.slice(5, 7) + lastDate.slice(8, 10);
+  const html = await fetch100ppi(`${COKE_DAILY}${key}-11.html`);
+  const row = parseCokePage(html);
+  if (!row) return null;
+  const today = bjDateStr();
+  if (row.date <= lastDate || row.date > today) return null;
+  return row;
+}
+
+/* ------------------------------------------------------------------ */
 /* 今日开盘价快照（docs/live.json）                                      */
 /* ------------------------------------------------------------------ */
 
@@ -595,7 +686,8 @@ function loadStore() {
     gasoil: [],
     pg: [],
     fx: [],
-    meta: { lastSync: null, lastError: null, brentCount: 0, gasoilCount: 0, pgCount: 0, fxCount: 0 },
+    coke: [],
+    meta: { lastSync: null, lastError: null, brentCount: 0, gasoilCount: 0, pgCount: 0, fxCount: 0, cokeCount: 0 },
   };
   try {
     if (!fs.existsSync(STORE_FILE)) return empty;
@@ -611,10 +703,13 @@ function loadStore() {
     const emBrent = cleanSeries(rawEm, '库内 emBrent');
     const gasoil = cleanSeries(rawGs, '库内 gasoil');
     const pg = cleanSeries(rawPg, '库内 pg');
+    const coke = (Array.isArray(raw.coke) ? raw.coke : [])
+      .filter((r) => r && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.price > 300 && r.price < 30000)
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
     LEGACY_DROPPED =
       rawBrent.length - brent.length + (rawEm.length - emBrent.length) + (rawGs.length - gasoil.length) +
       (rawPg.length - pg.length);
-    return { brent, emBrent, gasoil, pg, fx: rawFx, meta: raw.meta || empty.meta };
+    return { brent, emBrent, gasoil, pg, fx: rawFx, coke, meta: raw.meta || empty.meta };
   } catch (err) {
     console.error('[store] 读取失败，按空库处理：', err.message);
     return empty;
@@ -705,6 +800,14 @@ function mergeInto(list, rows) {  if (!rows) return 0;
   return added;
 }
 
+/** 石油焦价格是「一日一值」：只补新日期，已有日期不覆盖（与汇率同理） */
+function mergeCoke(list, row) {
+  if (!row || !row.date) return 0;
+  if (list.some((r) => r.date >= row.date)) return 0;
+  list.push({ date: row.date, price: row.price });
+  return 1;
+}
+
 /** 汇率是「一日一值」，不像 K 线允许日内刷新：只补新日期，已有日期不动 */
 function mergeFx(list, rows) {
   if (!rows) return 0;
@@ -749,7 +852,7 @@ async function main() {
 
   // 只在数据真的变了才落盘，避免每半小时产生一个无意义提交
   const fingerprint = (s) =>
-    JSON.stringify({ b: s.brent, e: s.emBrent, g: s.gasoil, p: s.pg, f: s.fx, l: s.meta.lastError });
+    JSON.stringify({ b: s.brent, e: s.emBrent, g: s.gasoil, p: s.pg, f: s.fx, c: s.coke, l: s.meta.lastError });
   const before = fingerprint(store);
 
   const run = async (fn, label, key) => {
@@ -775,11 +878,15 @@ async function main() {
   // 已入库的汇率往前退 10 天再取，用来对齐 ECB 与中国假日错位、修正可能的漏日
   const fxSince = store.fx.length ? shiftDate(store.fx[store.fx.length - 1].date, -10) : FX_START;
   const r5 = await run(() => fetchFxUsdCny(fxSince), '汇率USDCNY', 'fx');
+  await sleep(400);
+  // 石油焦（生意社日榜）：以库内最新日期套 URL 取下一交易日；当天 17:00 前后才发布，未发布为 null
+  const lastCoke = store.coke.length ? store.coke[store.coke.length - 1].date : null;
+  const r6 = await run(() => fetchCokeNext(lastCoke), '生意社石油焦', 'coke');
 
-  const failed = [r1, r2, r3, r4, r5].filter((r) => !r.ok);
+  const failed = [r1, r2, r3, r4, r5, r6].filter((r) => !r.ok);
 
-  if (failed.length === 5 && !store.brent.length) {
-    console.error('::error::五路数据源全部失败，且本地无历史数据可保留');
+  if (failed.length === 6 && !store.brent.length) {
+    console.error('::error::六路数据源全部失败，且本地无历史数据可保留');
     process.exit(1);
   }
 
@@ -788,8 +895,9 @@ async function main() {
   const a3 = mergeInto(store.gasoil, r3.ok ? r3.value : null);
   const a4 = mergeInto(store.pg, r4.ok ? r4.value : null);
   const a5 = mergeFx(store.fx, r5.ok ? r5.value : null);
+  const a6 = mergeCoke(store.coke, r6.ok ? r6.value : null);
 
-  for (const k of ['brent', 'emBrent', 'gasoil', 'pg', 'fx']) {
+  for (const k of ['brent', 'emBrent', 'gasoil', 'pg', 'fx', 'coke']) {
     store[k].sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
@@ -836,11 +944,12 @@ async function main() {
   store.meta.gasoilCount = store.gasoil.length;
   store.meta.pgCount = store.pg.length;
   store.meta.fxCount = store.fx.length;
+  store.meta.cokeCount = store.coke.length;
 
   // 只有“真的缺了最新一天”才算异常。行情源偶发抖动时重试一次就过得去，
   // 若把这类抖动也写进 lastError，页面会挂一行红字，而数据其实是齐的。
   const lastDateOf = (arr) => (arr && arr.length ? arr[arr.length - 1].date : '');
-  const refDate = ['brent', 'emBrent', 'gasoil', 'pg', 'fx']
+  const refDate = ['brent', 'emBrent', 'gasoil', 'pg', 'fx', 'coke']
     .map((k) => lastDateOf(store[k]))
     .sort()
     .pop();
@@ -851,8 +960,8 @@ async function main() {
     : null;
 
   console.log(
-    `[sync] 新浪布伦特 +${a1} / 东财布伦特 +${a2} / 柴油 +${a3} / 液化气PG +${a4} / 汇率 +${a5}` +
-      `　库存：${store.brent.length} ${store.emBrent.length} ${store.gasoil.length} ${store.pg.length} ${store.fx.length}`
+    `[sync] 新浪布伦特 +${a1} / 东财布伦特 +${a2} / 柴油 +${a3} / 液化气PG +${a4} / 汇率 +${a5} / 石油焦 +${a6}` +
+      `　库存：${store.brent.length} ${store.emBrent.length} ${store.gasoil.length} ${store.pg.length} ${store.fx.length} ${store.coke.length}`
   );
 
   if (failedReal.length) console.log(`::warning::部分数据源未取到最新一天：${store.meta.lastError}`);
@@ -862,6 +971,7 @@ async function main() {
   // 否则页面打开是空的
   const needInit = !fs.existsSync(PUBLIC_FILE);
   const needLpgInit = !fs.existsSync(LPG_FILE);
+  const needCokeInit = !fs.existsSync(COKE_FILE);
 
   /* 长期无人看管的看门狗 ------------------------------------------------
      最新交易日落后超过 5 个自然日（够覆盖周末和短假），说明抓取链路断了。
@@ -911,9 +1021,27 @@ async function main() {
         process.exitCode = 1;
       }
     }
+    // 石油焦（生意社日榜，约 17:00 发布）：容许跟着应有交易日慢一个交易日，连续两天不到才报警
+    const cokeLast = store.coke.length ? store.coke[store.coke.length - 1].date : null;
+    if (!cokeLast) {
+      console.error(`::error::石油焦序列为空（${stage}），抓取链路可能已断`);
+      process.exitCode = 1;
+    } else if (exp.known) {
+      const cokeNeed = prevCnTradeDay(shiftDate(exp.date, -1));
+      if (cokeLast < cokeNeed) {
+        console.error(`::error::石油焦最新 ${cokeLast} 落后于应有 ${cokeNeed}（${stage}），生意社日榜可能已断`);
+        process.exitCode = 1;
+      }
+    } else {
+      const cokeLag = Math.round((new Date(todayStr) - new Date(cokeLast)) / 86400000);
+      if (cokeLag > 12) {
+        console.error(`::error::石油焦已 ${cokeLag} 个自然日未更新（${stage}；休市日历未覆盖当前年份，按宽限口径）`);
+        process.exitCode = 1;
+      }
+    }
   };
 
-  if (!changed && !needInit && !needLpgInit && !minAdded) {
+  if (!changed && !needInit && !needLpgInit && !needCokeInit && !minAdded) {
     console.log('[store] 数据无变化，不写入、不提交');
     checkStale('无变化');
     return;
@@ -921,9 +1049,9 @@ async function main() {
 
   store.meta.lastSync = stamp;
   writeJson(STORE_FILE, store);
-  // 首页/价差页用的 data.json 不带 pg、fx —— 那是液化气页专用的，另存 lpg_data.json，
-  // 免得把已有页面的首屏数据从 ~900 KB 撑到 1.2 MB
-  const { pg: _pg, fx: _fx, ...pubStore } = store;
+  // 首页/价差页用的 data.json 不带 pg、fx、coke —— 后两者是专用页的，各存 lpg_data.json / coke_data.json，
+  // 免得把已有页面的首屏数据从 ~900 KB 撑得更大
+  const { pg: _pg, fx: _fx, coke: _coke, ...pubStore } = store;
   writeJson(PUBLIC_FILE, {
     ...pubStore,
     bblPerMt: BBL_PER_MT,
@@ -951,6 +1079,27 @@ async function main() {
     fx: store.fx.map((r) => [r.date, r.rate]),
   });
 
+  /* 石油焦页专用小文件（docs/coke_data.json）：结构与 lpg_data.json 同构，
+     石油焦为生意社日榜价格（元/吨），布伦特/汇率用于同币种折算与比值。 */
+  writeJson(COKE_FILE, {
+    meta: {
+      lastSync: stamp,
+      today: stamp,
+      cokeFirst: store.coke.length ? store.coke[0].date : null,
+      brentFirst: store.brent.length ? store.brent[0].date : null,
+      cokeCount: store.coke.length,
+      fxCount: store.fx.length,
+      bblPerTon: 7.33,
+      source: '生意社石油焦基准价（山东 合格品，元/吨）',
+      holidays: CN_HOL.list,
+      holidayFrom: CN_HOL.from,
+      holidayTo: CN_HOL.to,
+    },
+    brent: store.brent.map((r) => ({ date: r.date, close: r.close })),
+    coke: store.coke,
+    fx: store.fx.map((r) => [r.date, r.rate]),
+  });
+
   const newest = store.brent[store.brent.length - 1];
   console.log(`[store] 已写入，最新交易日 ${newest ? newest.date : '—'}，同步于 ${stamp}`);
 
@@ -967,6 +1116,7 @@ async function main() {
       gasLastDate: tailDate('gasoil'),
       pgLastDate: tailDate('pg'),
       fxLastDate: tailDate('fx'),
+      cokeLastDate: tailDate('coke'),
       minLastDate: minIdx.days.length ? minIdx.days[minIdx.days.length - 1] : null,
       minDays: minIdx.days.length,
       lastSync: stamp,
@@ -981,6 +1131,7 @@ async function main() {
         gasoil: store.gasoil.length,
         pg: store.pg.length,
         fx: store.fx.length,
+        coke: store.coke.length,
       },
     });
   } catch (e) {
@@ -997,4 +1148,12 @@ if (require.main === module) {
   });
 }
 
-module.exports = { fetchSinaPgMinLine, saveMinuteArchive, archiveMinuteIfDue, loadMinIndex, minArchWindow };
+module.exports = {
+  fetchSinaPgMinLine,
+  saveMinuteArchive,
+  archiveMinuteIfDue,
+  loadMinIndex,
+  minArchWindow,
+  fetchCokeNext,
+  parseCokePage,
+};

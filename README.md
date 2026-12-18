@@ -1,12 +1,13 @@
 # 布伦特原油 · 每日开盘价台账
 
-三个页面，一个仓库，全自动运行：
+四个页面，一个仓库，全自动运行：
 
 | 页面 | 内容 | 数据源 |
 |---|---|---|
 | `/` | 布伦特原油每日开盘价、最高、最低、跳空、成交量 | 新浪财经 `OIL` 日线 |
 | `/spread` | 布伦特 × 柴油（EN590 基准）价差台账 | 东方财富 `112.B00Y` / `112.G00Y` |
 | `/lpg` | 液化气（PG 主力连续）× 布伦特：同币种吨价对照、比值与 ±1σ 区间、年度统计 | 新浪内盘期货 `PG0` + 新浪 `OIL` 收盘 + ECB 美元人民币汇率（经 frankfurter.dev） |
+| `/coke` | 石油焦（生意社基准价，山东合格品）× 布伦特：同币种吨价对照、比值与 ±1σ 区间、年度统计（石油焦日线自 2018-01-02 起） | 生意社「能源大宗商品涨跌榜」日榜（top.100ppi.com）+ 新浪 `OIL` 收盘 + ECB 汇率 |
 
 数据由 GitHub Actions 约每 5 分钟自动抓取、归档、提交（Cloudflare Worker 派单，工作流自带 30 分钟定时兜底），页面由 GitHub Pages 托管。
 不需要自己的服务器，不需要 API 密钥，不需要任何一台电脑开机。
@@ -44,15 +45,16 @@ GitHub Actions
        ├─ 抓东财柴油日线     → gasoil
        ├─ 抓新浪 PG0 日线    → pg
        ├─ 抓 ECB 汇率        → fx
+       ├─ 抓生意社石油焦日榜 → coke
        ├─ 交易日收盘后抓一次 PG0 全天分时 → docs/lpg_min/YYYY.json（每交易日一次）
        ↓ 合并进 data/store.json（开盘价一经记录不再改动）
-       ↓ 生成 docs/data.json、docs/lpg_data.json、docs/status.json
+       ↓ 生成 docs/data.json、docs/lpg_data.json、docs/coke_data.json、docs/status.json
   └─ git commit && git push
        ↓
 部署工作流（pages.yml，由抓取完成自动触发）→ 打包 docs/ 发布到 GitHub Pages（约 1 分钟）
        ↓
 浏览器打开页面
-  ├─ 先读 docs/data.json / docs/lpg_data.json（历史归档，2500+ 个交易日）
+  ├─ 先读 docs/data.json / docs/lpg_data.json / docs/coke_data.json（历史归档，2500+ 个交易日）
   ├─ 再直连行情接口取当前价（首页/价差页东财，液化气页新浪分时；跨域/JSONP）
   └─ 液化气页实时价只在打开页面时抓一次，不自动轮询
 ```
@@ -77,13 +79,15 @@ cf-cron/                       Cloudflare 定时触发器 + 每日体检（只�
 .github/workflows/pages.yml    GitHub Actions 部署配置（自定义 Pages 部署）
 scripts/scrape.js              抓取与归档脚本（零外部依赖）
 scripts/serve.js               本地预览用的小服务器
-data/store.json                全量归档，唯一事实来源（含 pg、fx 两组新序列）
+data/store.json                全量归档，唯一事实来源（含 pg、fx、coke 等序列）
 data/cn-holidays.json          大商所工作日休市日历（2025/2026 公告，2027 暂按国务院安排）
 docs/index.html                首页（布伦特台账）
 docs/spread.html               价差页
 docs/lpg.html                  液化气 × 布伦特页
+docs/coke.html                 石油焦 × 布伦特页
 docs/data.json                 首页/价差页读取的数据（由脚本生成）
 docs/lpg_data.json             液化气页读取的数据（由脚本生成）
+docs/coke_data.json            石油焦页读取的数据（由脚本生成）
 docs/lpg_min/YYYY.json         PG 分时归档（每交易日一份全天分钟线，按年切分，由脚本生成）
 docs/lpg_min/index.json        分时归档已覆盖交易日列表
 ```
@@ -139,6 +143,17 @@ node scripts/scrape.js
 
 ---
 
+## 石油焦页（/coke）口径与样本边界
+
+- **石油焦没有期货合约**，取生意社「能源大宗商品涨跌榜」每日日榜的石油焦价格（山东 合格品，元/吨，即生意社石油焦基准价）。日榜地址 `https://top.100ppi.com/zdb/detail-day-YYYY-MMDD-11.html`（`-11` 为能源榜），页面日期是**上一交易日**（如 `2026-1216` 页对应 12-17 行情），约北京时间 17:00 发布。抓取时要先处理一次 JS 挑战：首次返回约 681B 小页面，内含 `_0x2 = "<32位hex>"`，带 Cookie `HW_CHECK=<hex>` 重新请求才拿到完整 HTML（`scrape.js` 的 `fetch100ppi()` 自动完成并缓存 Cookie）。
+- **免费边界：日线只能追到 2018-01-02**。生意社日榜对更早日期返回「暂无数据」，2017 年及以前只有月/年度报告里的零星点位，无法构成日线，页面不混入近似值；所以石油焦样本约 8 年 11 个月，**不是完整 10 年**，较早一段图上只有布伦特一条线。SMM、百川盈孚、隆众、卓创、Mysteel 等有石油焦价格，但历史序列需登录/订阅，不能作为免费自动源。
+- **布伦特只作成本锚**：石油焦是炼厂渣油延迟焦化的副产，价格主要由电解铝预焙阳极、锂电负极材料需求、地炼开工与进口焦到港决定；2018 年以来与布伦特日涨跌相关系数约 0.02，比值均值 0.60、±1σ 区间 0.42–0.77，年均比值在 0.37–0.86 间波动。页面回答的是「石油焦相对原油贵不贵」，不做涨跌归因。
+- **比值** = 石油焦价格 ÷ 布伦特折元/吨；均值与 ±1σ 为 2018-01-02 以来全样本，不随页面时间窗口切换。布伦特休市、或同日布伦特缺值的交易日（中国节假日生意社有报价）比值留空、不进统计（2,342 个石油焦交易日中 2,314 天可比）。
+- **调休周末不剔除**：生意社按国内工作日发布，调休上班的周末（如 2018-02-11、2024-02-18）也有报价，页面按日期并集直接纳入，不按周末规则过滤。
+- 抓取走 `scripts/scrape.js` 的 `fetch100ppi()` / `parseCokePage()` / `fetchCokeNext()`，与其余五路共用同一份 `data/store.json`、同一次提交、同一个 Actions 任务；`checkStale` 按 `data/cn-holidays.json` 推算应有交易日检查石油焦是否停更（日历未覆盖年份退回自然日宽限）。
+
+---
+
 ## 关于「柴油」与新加坡 EN590 的关系
 
 - ICE Low Sulphur Gasoil（低硫柴油）与 EN590 同为 **10ppm 超低硫柴油**规格，交割地 ARA，
@@ -166,6 +181,7 @@ node scripts/scrape.js
 4. **仓库连续 60 天无任何提交，GitHub 会自动停用 Actions**。
    本项目每个交易日都会产生提交，因此不会触发；若长期停市，需在 Actions 页手动重新启用。
 5. **公开仓库的数据对全网可见**。当前仅含公开行情，无敏感信息。
+6. **石油焦源是第三方估价页面**：生意社日榜带 JS 挑战（需 `HW_CHECK` Cookie）、约 17:00 才发布当日值、且只保留 2018-01-02 起的数据。页面结构或反爬策略变动会导致该路抓取失败，届时 `status.json` 的 `cokeLastDate` 会停在旧日期，`checkStale` 以 `::error::` 报错；其他五路不受影响。
 
 ---
 
