@@ -46,6 +46,12 @@ const BBL_PER_MT = 7.45;
 const LPG_FILE = path.join(ROOT, 'docs', 'lpg_data.json');
 const SINA_PG =
   'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getDailyKLine?symbol=PG0';
+// 新浪 PG0 分时（当日全量分钟线，含夜盘 21:00–23:00 与日盘 9:00–15:00）
+const SINA_PG_MIN =
+  'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getMinLine?symbol=PG0';
+// 分时归档：docs/lpg_min/YYYY.json（按年切分），index.json 存已归档交易日列表
+const MIN_DIR = path.join(ROOT, 'docs', 'lpg_min');
+const MIN_INDEX = path.join(MIN_DIR, 'index.json');
 const FX_API = 'https://api.frankfurter.dev/v1/';
 const FX_START = '2016-11-01';   // 往前多留一个月，盖住新浪布伦特起点 2016-11-24
 
@@ -339,6 +345,107 @@ async function fetchSinaPg() {
   throw lastErr;
 }
 
+/* ------------------------------------------------------------------ */
+/* 液化气分时归档（每交易日一次，存全天分钟线）                            */
+/* ------------------------------------------------------------------ */
+
+function bjMinutes(ms = Date.now()) {
+  const d = new Date(ms + 8 * 3600 * 1000);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+/** 只在“某个完整交易日已收盘”的窗口尝试取分时，盘中半截数据绝不归档。
+ *  工作日：08:50 前（可取上一交易日，用于补漏）或 15:05–21:00（日盘收盘后、夜盘开盘前）；
+ *  周末：任意时刻（接口返回的都是上一交易日完整序列）。 */
+function minArchWindow(ms = Date.now()) {
+  const wd = new Date(ms + 8 * 3600 * 1000).getUTCDay();
+  if (wd === 0 || wd === 6) return true;
+  const m = bjMinutes(ms);
+  return m < 8 * 60 + 50 || (m >= 15 * 60 + 5 && m < 21 * 60);
+}
+
+function loadMinIndex() {
+  try {
+    const idx = JSON.parse(fs.readFileSync(MIN_INDEX, 'utf8'));
+    return { updated: idx.updated || '', days: Array.isArray(idx.days) ? idx.days : [] };
+  } catch (e) {
+    return { updated: '', days: [] };
+  }
+}
+
+/** 新浪 PG0 当日分时：返回 [时间, 价, 均价, 成交量, 持仓] 分钟序列；
+ *  首行额外带第 6 项（昨结算）与第 7 项（交易日）。 */
+async function fetchSinaPgMinLine() {
+  const txt = await fetchText(SINA_PG_MIN, 'https://finance.sina.com.cn');
+  const i = txt.indexOf('([');
+  const j = txt.lastIndexOf(']');
+  if (i < 0 || j < 0) throw new Error('新浪 PG 分时返回格式异常');
+  const arr = JSON.parse(txt.slice(i + 1, j + 1));
+  if (!Array.isArray(arr) || arr.length < 30) throw new Error(`新浪 PG 分时行数异常（${Array.isArray(arr) ? arr.length : 0}）`);
+  const f0 = arr[0] || [];
+  const date = f0.length >= 7 ? String(f0[6] || '') : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('新浪 PG 分时缺少交易日字段');
+  const prevRaw = f0.length >= 6 ? parseFloat(f0[5]) : NaN;
+  const r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null);
+  const rows = arr
+    .map((r) => [
+      String((r && r[0]) || ''),
+      r3(parseFloat(r && r[1])),
+      r3(parseFloat(r && r[2])),
+      Math.round(parseFloat(r && r[3]) || 0),
+      Math.round(parseFloat(r && r[4]) || 0),
+    ])
+    .filter((r) => /^\d{2}:\d{2}$/.test(r[0]) && r[1] != null && r[1] > 0);
+  if (!rows.length) throw new Error('新浪 PG 分时解析结果为空');
+  return {
+    date,
+    prevClose: Number.isFinite(prevRaw) && prevRaw > 0 ? r3(prevRaw) : null,
+    rows,
+  };
+}
+
+/** 写入 docs/lpg_min/YYYY.json（已存在同日则不改；读取失败直接抛错，避免覆盖丢历史） */
+function saveMinuteArchive(m) {
+  const year = m.date.slice(0, 4);
+  const file = path.join(MIN_DIR, year + '.json');
+  let doc = { year, days: {} };
+  if (fs.existsSync(file)) {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (raw && raw.days && typeof raw.days === 'object') doc.days = raw.days;
+  }
+  if (doc.days[m.date]) return false;
+  doc.days[m.date] = { prevClose: m.prevClose, rows: m.rows };
+  const sorted = {};
+  for (const d of Object.keys(doc.days).sort()) sorted[d] = doc.days[d];
+  doc.days = sorted;
+  doc.updated = nowInShanghai();
+  writeJson(file, doc);
+
+  const idx = loadMinIndex();
+  const set = new Set(idx.days);
+  set.add(m.date);
+  writeJson(MIN_INDEX, { updated: nowInShanghai(), days: [...set].sort() });
+  return true;
+}
+
+/** 若最近应到交易日还没有分时归档，且此刻能拿到完整交易日序列，则写入一次。
+ *  一次请求就是全天 200+ 根分钟线，所以每天只跑一次即可，不做高频采样。 */
+async function archiveMinuteIfDue() {
+  if (!minArchWindow()) return false;
+  const idx = loadMinIndex();
+  const exp = cnExpectedTradeDate().date;
+  if (idx.days.includes(exp)) return false;
+  const m = await fetchSinaPgMinLine();
+  if (idx.days.includes(m.date)) return false;
+  if (m.date === bjDateStr() && !(bjMinutes() >= 15 * 60 + 5 && bjMinutes() < 21 * 60)) {
+    console.log(`[min] ${m.date} 尚在盘中，不归档`);
+    return false;
+  }
+  const saved = saveMinuteArchive(m);
+  if (saved) console.log(`[min] 归档 ${m.date} 分时 ${m.rows.length} 分钟（${(JSON.stringify(m).length / 1024).toFixed(1)} KB）`);
+  return saved;
+}
+
 /**
  * 美元人民币日汇率：ECB 参考汇率（frankfurter.dev 免费镜像，无需密钥）。
  * 只取 CNY，区间自 since 起至今日。ECB 只在工作日发布，中国/欧洲假日错位时
@@ -630,7 +737,7 @@ function writeJson(file, obj) {
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
 
-(async () => {
+async function main() {
   const store = loadStore();
   const stamp = nowInShanghai();
 
@@ -684,6 +791,14 @@ function writeJson(file, obj) {
 
   for (const k of ['brent', 'emBrent', 'gasoil', 'pg', 'fx']) {
     store[k].sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  // 液化气分时归档（每交易日一次全量分钟线）。失败只记日志，不影响日线与主流程落盘。
+  let minAdded = false;
+  try {
+    minAdded = await archiveMinuteIfDue();
+  } catch (e) {
+    console.warn('[min] 分时归档跳过：' + ((e && e.message) || e));
   }
 
   // 「开盘价一经记录不再改动」是为了防止日间抖动反复改写，
@@ -798,7 +913,7 @@ function writeJson(file, obj) {
     }
   };
 
-  if (!changed && !needInit && !needLpgInit) {
+  if (!changed && !needInit && !needLpgInit && !minAdded) {
     console.log('[store] 数据无变化，不写入、不提交');
     checkStale('无变化');
     return;
@@ -845,12 +960,15 @@ function writeJson(file, obj) {
      这里不参与任何计算，写失败也不能影响主流程。 */
   try {
     const tailDate = (k) => (store[k] && store[k].length ? store[k][store[k].length - 1].date : null);
+    const minIdx = loadMinIndex();
     writeJson(path.join(ROOT, 'docs', 'status.json'), {
       lastDate: tailDate('brent'),
       emLastDate: tailDate('emBrent'),
       gasLastDate: tailDate('gasoil'),
       pgLastDate: tailDate('pg'),
       fxLastDate: tailDate('fx'),
+      minLastDate: minIdx.days.length ? minIdx.days[minIdx.days.length - 1] : null,
+      minDays: minIdx.days.length,
       lastSync: stamp,
       lastError: store.meta.lastError || null,
       // 大商所休市日历随状态下发，供巡检 Worker 自行推算“今天应到哪个交易日”
@@ -870,7 +988,13 @@ function writeJson(file, obj) {
   }
 
   checkStale('已写入');
-})().catch((err) => {
-  console.error('::error::脚本异常：' + (err && err.stack ? err.stack : err));
-  process.exit(1);
-});
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('::error::脚本异常：' + (err && err.stack ? err.stack : err));
+    process.exit(1);
+  });
+}
+
+module.exports = { fetchSinaPgMinLine, saveMinuteArchive, archiveMinuteIfDue, loadMinIndex, minArchWindow };

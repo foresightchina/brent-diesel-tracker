@@ -86,6 +86,10 @@
   .seg button.on{background:var(--brand);color:#fff}
   #chartA{width:100%;height:auto;display:block;overflow:visible}
   #chartB{width:100%;height:auto;display:block;overflow:visible;margin-top:6px}
+  #chartMin{width:100%;height:auto;display:block;overflow:visible;margin-top:6px}
+  .min-sel{font:inherit;font-size:12px;color:var(--ink-2);background:#fafbfc;border:1px solid var(--line);
+    border-radius:8px;padding:5px 9px;cursor:pointer;max-width:210px}
+  .min-sel:disabled{color:var(--ink-3);cursor:default}
   .tip{position:fixed;pointer-events:none;background:var(--brand);color:#fff;font-size:11.5px;
     padding:7px 10px;border-radius:6px;line-height:1.6;opacity:0;transition:opacity .12s;z-index:20;white-space:nowrap}
   .tip.on{opacity:1}
@@ -224,6 +228,22 @@
     <svg id="chartB" viewBox="0 0 960 176" preserveAspectRatio="none"></svg>
   </section>
 
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div>
+        <div class="chart-title">PG 分时（分钟线）</div>
+        <div class="chart-meta" id="minMeta">—</div>
+        <div class="legend">
+          <span><i style="background:#1f7a6b"></i>成交价（元/吨）</span>
+          <span><i style="background:#b0823c"></i>日均价</span>
+          <span><i style="background:#8a92a2"></i>昨结算</span>
+        </div>
+      </div>
+      <select id="minDay" class="min-sel" aria-label="选择分时交易日" disabled></select>
+    </div>
+    <svg id="chartMin" viewBox="0 0 960 280" preserveAspectRatio="none"></svg>
+  </section>
+
   <section class="card table-card year-tbl" style="margin-bottom:16px">
     <div class="table-head">
       <div class="chart-title">年度统计</div>
@@ -265,7 +285,7 @@
 
   <footer>
     <div class="sep"></div>
-    <div><b>数据来源</b>　PG 取新浪财经内盘期货日线 PG0（大商所液化气主力连续，收盘/结算/成交/持仓）；布伦特取新浪财经 OIL 日线收盘（与首页「布伦特开盘价」同一来源，两页布伦特数字一致）；汇率取欧洲央行参考汇率（经 frankfurter.dev 镜像，美元兑人民币）。归档由 GitHub Actions 约每 5 分钟同步一次（Cloudflare Worker 派单，工作流自带 30 分钟定时兜底），并落盘 <code>docs/lpg_data.json</code>。顶部「PG 实时」在你打开本页时直连新浪期货分时接口（PG0）抓取一次，不落盘、不自动轮询。</div>
+    <div><b>数据来源</b>　PG 取新浪财经内盘期货日线 PG0（大商所液化气主力连续，收盘/结算/成交/持仓）；布伦特取新浪财经 OIL 日线收盘（与首页「布伦特开盘价」同一来源，两页布伦特数字一致）；汇率取欧洲央行参考汇率（经 frankfurter.dev 镜像，美元兑人民币）。归档由 GitHub Actions 约每 5 分钟同步一次（Cloudflare Worker 派单，工作流自带 30 分钟定时兜底），并落盘 <code>docs/lpg_data.json</code>。顶部「PG 实时」在你打开本页时直连新浪期货分时接口（PG0）抓取一次，不落盘、不自动轮询；同一份分时返回也用于下方「PG 分时」的当日曲线。分时归档 <code>docs/lpg_min/YYYY.json</code> 为每交易日收盘后自动存一次的全天分钟线（夜盘 21:00–23:00 + 日盘 9:00–11:30、13:30–15:00），盘中不会写入不完整的分时；历史分时只从归档读取，缺失日期不补画。</div>
     <div><b>折算与比值</b>　布伦特折元/吨 = 布伦特收盘（美元/桶）× 7.33 桶/吨 × USD/CNY。液化气：原油的吨价比值 = PG 收盘 ÷ 布伦特折元/吨（同日收盘价之比）。均值与 ±1σ 为 PG 上市以来（2020-03-30 起）全样本的算术统计，不随上方「近 1 年 / 近 3 年 / 全部」切换而改变——不同窗口的均值不具备可比性，所以只给一套全样本基准。分位 = 样本中不高于当日比值的交易日占比；ICE 休市或同日布伦特缺值的交易日不进样本（比值样本 1,619 / PG 1,631 天）。</div>
     <div><b>为什么用布伦特、以及它管不到的地方</b>　布伦特是液化气的上游能源成本锚：液化气来自炼厂副产与天然气处理，原油强弱决定了它的成本地板，所以用布伦特折吨价做分母足够回答「液化气相对原油贵不贵」。但液化气有自己的季节性（冬季民用取暖）、化工需求（PDH 丙烷脱氢）与运费（VLGC），离原油走势阶段性脱钩是常态；想解释这些，需要沙特 CP、FEI 丙烷与石脑油 MOPJ 价差——均为付费数据，本页暂缺，未用近似值替代。</div>
     <div><b>连续合约与年度口径</b>　PG0 为主力连续合约，换月时会出现跳空、未做复权，换月日的「涨跌」与年度最高/最低含合约切换跳变。年度涨跌 = 年末收盘 ÷ 上年末收盘 − 1；2020 年为上市当年（自 03-30 起，以首日开盘为基），不与完整年度直接可比。</div>
@@ -731,11 +751,19 @@ function parseMinLine(rows){
   const price = Number(last[1]);
   if (!isFinite(price) || price <= 0) return null;
   const prevRaw = f0 && f0.length >= 7 ? Number(f0[5]) : null;
+  const pts = rows.map((r) => [
+    String((r && r[0]) || ''),
+    Number(r && r[1]),
+    r && r[2] != null ? Number(r[2]) : null,
+    r && r[3] != null ? Number(r[3]) : null,
+    r && r[4] != null ? Number(r[4]) : null,
+  ]).filter((r) => /^\d{2}:\d{2}$/.test(r[0]) && isFinite(r[1]) && r[1] > 0);
   return {
     price,
     time: String(last[0] || ''),
     date: f0 && f0.length >= 7 ? String(f0[6] || '') : '',
     prevClose: prevRaw != null && isFinite(prevRaw) && prevRaw > 0 ? prevRaw : null,
+    rows: pts,
   };
 }
 
@@ -744,6 +772,11 @@ function renderRt(rt, errText){
   if (!rt){
     el.innerHTML = `<span class="mut">PG 实时价暂不可用${errText ? '（' + errText + '）' : ''}　·　仅显示归档收盘价</span>`;
     return;
+  }
+  // 同一份分时返回里已经含当日全部分钟线，顺手交给分时图，不额外请求
+  if (rt.rows && rt.rows.length){
+    RT_MIN = { date: rt.date, prevClose: rt.prevClose, rows: rt.rows, time: rt.time };
+    refreshMinute();
   }
   let base = rt.prevClose;
   if (base == null){
@@ -781,6 +814,201 @@ function loadRealtime(){
   document.head.appendChild(s);
 }
 
+/* ---------------- PG 分时：当日实时 + 每交易日归档（docs/lpg_min/YYYY.json） ---------------- */
+let RT_MIN = null;       // {date, prevClose, rows, time} —— 打开页面时抓的一次
+let MIN_DAYS = [];       // 已归档交易日，升序
+let MIN_CACHE = {};      // year -> 年度归档文档
+let MIN_SEL = '';
+let MIN_REQ = 0;
+
+const fmtPrice = (v) => (v == null || !isFinite(v)) ? '—' : (Math.abs(v - Math.round(v)) < 0.0005 ? fmtInt(v) : fmt(v, 1));
+
+function minuteDates(){
+  const set = new Set(MIN_DAYS);
+  if (RT_MIN && RT_MIN.date) set.add(RT_MIN.date);
+  return [...set].sort().reverse();
+}
+
+function refreshMinute(){
+  const dates = minuteDates();
+  const sel = $('minDay');
+  const svg = $('chartMin');
+  if (!dates.length){
+    sel.disabled = true;
+    sel.innerHTML = '<option>暂无归档</option>';
+    $('minMeta').textContent = '分时归档尚未生成（每交易日收盘后自动存一次全天分钟线）';
+    svg.innerHTML = `<text x="480" y="140" text-anchor="middle" fill="#8a92a2" font-size="12">暂无分时数据</text>`;
+    return;
+  }
+  const sig = dates.map(d => d + (RT_MIN && d === RT_MIN.date && !MIN_DAYS.includes(d) ? '*' : '')).join(',');
+  if (sel.dataset.sig !== sig){
+    sel.innerHTML = dates.map(d =>
+      `<option value="${d}">${d} ${weekday(d)}${RT_MIN && d === RT_MIN.date && !MIN_DAYS.includes(d) ? ' · 当日' : ''}</option>`
+    ).join('');
+    sel.dataset.sig = sig;
+  }
+  sel.disabled = false;
+  sel.value = dates[0];
+  MIN_SEL = dates[0];
+  showMinute(dates[0]);
+}
+
+async function loadMinArchive(date){
+  const y = date.slice(0, 4);
+  if (!MIN_CACHE[y]){
+    const r = await fetch(`./lpg_min/${y}.json?_=` + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    MIN_CACHE[y] = await r.json();
+  }
+  const d = MIN_CACHE[y] && MIN_CACHE[y].days && MIN_CACHE[y].days[date];
+  return d ? { date, prevClose: d.prevClose, rows: d.rows } : null;
+}
+
+async function showMinute(date){
+  const req = ++MIN_REQ;
+  const meta = $('minMeta');
+  const isLive = !!(RT_MIN && RT_MIN.date === date && !MIN_DAYS.includes(date));
+  try {
+    let data = null;
+    if (isLive){
+      data = { date, prevClose: RT_MIN.prevClose, rows: RT_MIN.rows };
+    } else {
+      meta.textContent = '加载 ' + date + ' 分时…';
+      data = await loadMinArchive(date);
+    }
+    if (req !== MIN_REQ) return;
+    if (!data || !data.rows || !data.rows.length){
+      meta.textContent = `${date} 分时归档缺失`;
+      $('chartMin').innerHTML = '';
+      return;
+    }
+    drawMinute(data, isLive);
+  } catch (e){
+    if (req !== MIN_REQ) return;
+    meta.textContent = '分时数据加载失败：' + (e && e.message ? e.message : e);
+    $('chartMin').innerHTML = '';
+  }
+}
+
+function drawMinute(data, isLive){
+  const svg = $('chartMin');
+  const rows = data.rows || [];
+  const n = rows.length;
+  const meta = $('minMeta');
+  const W = 960, H = 280, PL = 56, PR = 16, PT = 14, PB = 26;
+  svg.innerHTML = '';
+  if (!n){ meta.textContent = '暂无分时数据'; return; }
+
+  const vals = [];
+  for (const r of rows){ if (r[1] != null) vals.push(r[1]); if (r[2] != null) vals.push(r[2]); }
+  if (data.prevClose != null) vals.push(data.prevClose);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.08 || Math.max(1, hi * 0.003);
+  lo -= pad; hi += pad;
+  const step = niceStep((hi - lo) / 4);
+  const X = (i) => n === 1 ? (PL + (W - PL - PR) / 2) : PL + i * (W - PL - PR) / (n - 1);
+  const Y = (v) => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
+
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step){
+    const y = Y(v);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#eef0f3"/>
+       <text x="${PL - 10}" y="${y + 4}" text-anchor="end" fill="#8a92a2" font-size="10.5">${fmtInt(v)}</text>`);
+  }
+
+  if (data.prevClose != null){
+    const y = Y(data.prevClose);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#8a92a2" stroke-width="1" stroke-dasharray="4 4" stroke-opacity=".7"/>` +
+      `<text x="${PL + 5}" y="${y - 5}" fill="#8a92a2" font-size="10.5">昨结 ${fmtInt(data.prevClose)}</text>`);
+  }
+
+  const segs = (getter) => {
+    const out = []; let cur = [];
+    rows.forEach((r, i) => {
+      const v = getter(r);
+      if (v == null || !isFinite(v)){ if (cur.length){ out.push(cur); cur = []; } return; }
+      cur.push([X(i), Y(v)]);
+    });
+    if (cur.length) out.push(cur);
+    return out;
+  };
+  strokeSegs(svg, segs(r => r[1]), '#1f7a6b', 1.6);
+  strokeSegs(svg, segs(r => r[2]), '#b0823c', 1.15);
+
+  // 夜盘/日盘、上午/下午是两段连续时段，在拼接处画分界线并合并标注，避免两个时间标签挤在一起
+  const idxOfTime = {};
+  rows.forEach((r, i) => { if (idxOfTime[r[0]] == null) idxOfTime[r[0]] = i; });
+  const boundary = (a, b, label) => {
+    if (idxOfTime[a] == null || idxOfTime[b] == null) return;
+    const i1 = idxOfTime[a], i2 = idxOfTime[b];
+    if (i2 <= i1) return;
+    const xb = (X(i1) + X(i2)) / 2;
+    const yb = H - PB;
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${xb}" y1="${PT}" x2="${xb}" y2="${yb}" stroke="#e3e6ea" stroke-width="1" stroke-dasharray="3 3"/>` +
+      `<text x="${xb}" y="${H - 6}" text-anchor="middle" fill="#8a92a2" font-size="10">${label}</text>`);
+  };
+  const ticks = ['21:00', '10:30'];
+  let lastX = -1e9;
+  for (const t of ticks){
+    if (idxOfTime[t] == null) continue;
+    const x = X(idxOfTime[t]);
+    if (x - lastX < 44) continue;
+    lastX = x;
+    svg.insertAdjacentHTML('beforeend',
+      `<text x="${x}" y="${H - 6}" text-anchor="middle" fill="#8a92a2" font-size="10.5">${t}</text>`);
+  }
+  boundary('22:59', '09:00', '夜盘收/日盘开');
+  boundary('11:30', '13:30', '11:30/13:30');
+  if (idxOfTime['15:00'] != null){
+    const x = X(idxOfTime['15:00']);
+    svg.insertAdjacentHTML('beforeend',
+      `<text x="${Math.min(x, W - PR - 12)}" y="${H - 6}" text-anchor="end" fill="#8a92a2" font-size="10.5">15:00</text>`);
+  }
+
+  const tip = $('tip');
+  svg.onmousemove = (e) => {
+    const rect = svg.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / rect.width * W;
+    let best = 0, bd = Infinity;
+    rows.forEach((r, i) => { const d = Math.abs(X(i) - sx); if (d < bd){ bd = d; best = i; } });
+    const r = rows[best];
+    const chg = data.prevClose ? r[1] - data.prevClose : null;
+    tip.className = 'tip on';
+    tip.innerHTML = `<b>${data.date} ${r[0]}</b><br>` +
+      `成交 ${fmtPrice(r[1])} 元/吨` +
+      (chg != null ? `（${chg >= 0 ? '+' : ''}${fmtInt(chg)}）` : '') + `<br>` +
+      `均价 ${fmtPrice(r[2])}　成交 ${r[3] != null ? fmtInt(r[3]) : '—'}<br>` +
+      `持仓 ${r[4] != null ? fmtInt(r[4]) : '—'}`;
+    tip.style.left = Math.min(e.clientX + 12, innerWidth - 230) + 'px';
+    tip.style.top = Math.max(8, e.clientY - 70) + 'px';
+  };
+  svg.onmouseleave = () => { tip.className = 'tip'; };
+
+  const night = rows.filter(r => r[0] >= '21:00').length;
+  meta.textContent = `${data.date} ${weekday(data.date)} · ${n} 根分钟线（夜盘 ${night} + 日盘 ${n - night}）` +
+    ` · 昨结算 ${data.prevClose != null ? fmtInt(data.prevClose) : '—'}` +
+    (isLive ? ` · 当日实时（打开页面时抓取，截至 ${RT_MIN.time || '—'}，不自动刷新）` : ' · 已归档');
+}
+
+async function loadMinIndex(){
+  try {
+    const r = await fetch('./lpg_min/index.json?_=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    MIN_DAYS = Array.isArray(j.days) ? j.days.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
+  } catch (e){
+    MIN_DAYS = [];
+  }
+  refreshMinute();
+}
+
+$('minDay').addEventListener('change', (e) => {
+  MIN_SEL = e.target.value;
+  showMinute(MIN_SEL);
+});
+
 (async () => {
   try {
     const r = await fetch('./lpg_data.json?_=' + Date.now(), { cache: 'no-store' });
@@ -791,6 +1019,7 @@ function loadRealtime(){
     setStatus('err', '数据加载失败：' + (e && e.message ? e.message : e));
   } finally {
     loadRealtime();
+    loadMinIndex();
   }
 })();
 </script>

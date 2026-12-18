@@ -43,7 +43,8 @@ GitHub Actions
        ├─ 抓东财布伦特日线   → emBrent
        ├─ 抓东财柴油日线     → gasoil
        ├─ 抓新浪 PG0 日线    → pg
-       └─ 抓 ECB 汇率        → fx
+       ├─ 抓 ECB 汇率        → fx
+       ├─ 交易日收盘后抓一次 PG0 全天分时 → docs/lpg_min/YYYY.json（每交易日一次）
        ↓ 合并进 data/store.json（开盘价一经记录不再改动）
        ↓ 生成 docs/data.json、docs/lpg_data.json、docs/status.json
   └─ git commit && git push
@@ -83,6 +84,8 @@ docs/spread.html               价差页
 docs/lpg.html                  液化气 × 布伦特页
 docs/data.json                 首页/价差页读取的数据（由脚本生成）
 docs/lpg_data.json             液化气页读取的数据（由脚本生成）
+docs/lpg_min/YYYY.json         PG 分时归档（每交易日一份全天分钟线，按年切分，由脚本生成）
+docs/lpg_min/index.json        分时归档已覆盖交易日列表
 ```
 
 ---
@@ -132,6 +135,7 @@ node scripts/scrape.js
 - **停更监控**：`scrape.js` 的 `checkStale` 除布伦特外也检查 PG 与汇率（按 `data/cn-holidays.json` 推算应有交易日，日历未覆盖年份退回自然日宽限），异常时以 `::error::` 让任务失败发邮件；Cloudflare Worker 每日体检同样检查 PG/汇率。页面端按同一日历判断“今日 / 上一交易日”，节假日不再误报。
 - **年度统计**：年度涨跌 = 年末收盘 ÷ 上年末收盘 − 1（2020 年自 03-30 起、以首日开盘为基）；主力连续换月跳空未复权，换月日涨跌与年度高低点含合约切换影响。
 - **实时价接口**：新浪分时接口返回 JSONP `var t=([...])`，跨域可直接 `<script>` 加载；首行含前收与交易日，末行为最新一分钟价。
+- **分时归档（每交易日一次）**：该接口一次返回当日全部分钟线（夜盘 21:00–23:00 + 日盘 9:00–11:30、13:30–15:00），所以不做 10 分钟采样。`scrape.js` 在**日盘收盘后（北京时间 15:05–21:00）或周末**、且最近应有交易日尚未归档时抓一次，写入 `docs/lpg_min/YYYY.json`（`{year, updated, days:{日期:{prevClose, rows:[[时间,价,均价,成交量,持仓]]}}}`）并更新 `docs/lpg_min/index.json`。盘中（9:00–15:05、21:00 以后）绝不归档，避免把半截分时写进历史；失败只记日志、不影响日线主流程。页面「PG 分时」默认显示当日实时（复用打开页面时的那次分时请求），下拉可选任一已归档交易日；归档未覆盖的日期不补画、不编造。
 
 ---
 
