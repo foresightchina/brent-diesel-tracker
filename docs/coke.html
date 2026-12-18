@@ -52,6 +52,11 @@
   .hero-price .u{font-size:14px;color:var(--ink-3);font-weight:500}
   .chg{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;margin-top:4px}
   .chg.up{color:var(--up)} .chg.down{color:var(--down)} .chg.flat{color:var(--ink-3)}
+  .rt{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);
+    margin-top:10px;padding:6px 11px;border:1px solid var(--line-soft);border-radius:8px;background:#fafbfc;max-width:100%}
+  .rt b{font-weight:650;color:var(--ink);font-size:14px}
+  .rt .mut{color:var(--ink-3);font-size:11.5px}
+  .rt .div{width:1px;height:12px;background:var(--line);margin:0 2px}
   .hero-foot{display:flex;gap:26px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
   .kv .k{font-size:11.5px;color:var(--ink-3)}
   .kv .v{font-size:15px;font-weight:600;margin-top:1px}
@@ -73,6 +78,7 @@
   .chart-meta{font-size:12px;color:var(--ink-3);margin-top:1px}
   .legend{display:flex;gap:16px;font-size:11.5px;color:var(--ink-2);margin-top:6px;flex-wrap:wrap}
   .legend i{display:inline-block;width:10px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+  .legend i.dash{background:none;border-top:2px dashed currentColor;height:0;border-radius:0}
   .seg{display:flex;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fafbfc}
   .seg button{border:none;background:transparent;font:inherit;font-size:12px;color:var(--ink-2);
     padding:5px 11px;cursor:pointer;border-right:1px solid var(--line);transition:.15s}
@@ -81,6 +87,7 @@
   .seg button.on{background:var(--brand);color:#fff}
   #chartA{width:100%;height:auto;display:block;overflow:visible}
   #chartB{width:100%;height:auto;display:block;overflow:visible;margin-top:6px}
+  #chartMin{width:100%;height:auto;display:block;overflow:visible;margin-top:6px}
   .tip{position:fixed;pointer-events:none;background:var(--brand);color:#fff;font-size:11.5px;
     padding:7px 10px;border-radius:6px;line-height:1.6;opacity:0;transition:opacity .12s;z-index:20;white-space:nowrap}
   .tip.on{opacity:1}
@@ -162,7 +169,8 @@
     <b>口径</b>
     <span>国内石油焦没有期货合约，取生意社石油焦基准价（山东 合格品出厂价，元/吨；来自生意社「能源大宗商品涨跌榜」每日日榜）。布伦特取新浪 OIL 收盘（与首页同源），布伦特折元/吨 = Brent 收盘 × 7.33 桶/吨 × USD/CNY（ECB 参考汇率）。比值 = 石油焦价格 ÷ 布伦特折元/吨，1.00 即石油焦吨价与原油吨价持平，低于 1 为折价、高于 1 为溢价。
     <b>样本长度（硬边界）</b>：生意社日榜只保留 2018-01-02 起的数据，2016-12 至 2017-12 没有免费日线；因此本页日线约 8 年 11 个月，不是完整 10 年。图中较早一段只有布伦特一条线，不拿月度报告点位或近似值冒充日线。石油焦价格是第三方估价，不是交易所成交价。
-    <b>布伦特的位置</b>：石油焦是炼厂渣油延迟焦化的副产，成本端随原油，但价格主要由电解铝预焙阳极、负极材料需求、地炼开工与进口焦到港决定；2018 年以来两者日涨跌的相关系数仅约 0.02。布伦特只作能源成本锚，本页回答的是「石油焦相对原油贵不贵」，不是涨跌归因。</span>
+    <b>布伦特的位置</b>：石油焦是炼厂渣油延迟焦化的副产，成本端随原油，但价格主要由电解铝预焙阳极、负极材料需求、地炼开工与进口焦到港决定；2018 年以来两者日涨跌的相关系数仅约 0.02。布伦特只作能源成本锚，本页回答的是「石油焦相对原油贵不贵」，不是涨跌归因。
+    <b>关于实时曲线</b>：石油焦没有期货，也没有分钟级行情（生意社一天只有 08:30 基准价、14:00 企业报价动态、约 17:00 日榜，日榜就是本页归档价格）；因此下方实时曲线里<b>石油焦价格按最新基准价固定</b>，波动来自打开页面时抓取一次的布伦特分时（新浪 OIL），曲线衡量的是「日内油价波动下石油焦相对原油的比价怎么走」，不是石油焦在跳动。</span>
   </div>
 
   <div class="grid">
@@ -173,6 +181,7 @@
         <span class="u">元 / 吨</span>
       </div>
       <div class="chg flat" id="heroSub">加载中…</div>
+      <div class="rt" id="rtLine"><span class="mut">实时比价加载中…</span></div>
       <div class="hero-foot">
         <div class="kv"><div class="k">交易日</div><div class="v" id="asOf">—</div></div>
         <div class="kv"><div class="k">布伦特收盘</div><div class="v num" id="fBrent">—</div></div>
@@ -216,6 +225,21 @@
     </div>
     <svg id="chartA" viewBox="0 0 960 320" preserveAspectRatio="none"></svg>
     <svg id="chartB" viewBox="0 0 960 176" preserveAspectRatio="none"></svg>
+  </section>
+
+  <section class="card chart-card">
+    <div class="chart-head">
+      <div>
+        <div class="chart-title">布伦特分时与石油焦实时比价（当日）</div>
+        <div class="chart-meta" id="minMeta">—</div>
+        <div class="legend">
+          <span><i style="background:#b0823c"></i>布伦特分时（美元/桶，上）</span>
+          <span><i style="background:#6b4f9e"></i>石油焦 ÷ 布伦特折元/吨（下）</span>
+          <span><i class="dash" style="color:#8a92a2"></i>布伦特分时昨结（虚线）</span>
+        </div>
+      </div>
+    </div>
+    <svg id="chartMin" viewBox="0 0 960 340" preserveAspectRatio="none"></svg>
   </section>
 
   <section class="card table-card year-tbl" style="margin-bottom:16px">
@@ -263,6 +287,7 @@
     <div><b>折算与比值</b>　布伦特折元/吨 = 布伦特收盘（美元/桶）× 7.33 桶/吨 × USD/CNY。比值 = 石油焦价格 ÷ 布伦特折元/吨（同日价格之比）。均值与 ±1σ 为 2018-01-02 以来全样本的算术统计，不随上方「近 1 年 / 近 3 年 / 全部」切换而改变。分位 = 样本中不高于当日比值的交易日占比；布伦特休市或同日布伦特缺值的交易日不进样本（见统计卡「比值样本」）。</div>
     <div><b>为什么石油焦日线从 2018 年开始</b>　生意社日榜页面只保留 2018-01-02 之后的记录（更早日期返回「暂无数据」）；2017 年及以前仅能在生意社月度/年度报告里找到月初、月末的零星点位，无法构成日线，故不混入本页。SMM、百川盈孚、隆众、卓创、Mysteel 等也有石油焦价格，但历史序列需登录或订阅，不能作为免费自动源。若需补 2017 年及更早的完整日线，需要接入付费数据源。</div>
     <div><b>布伦特管什么、管不到什么</b>　石油焦是原油加工（延迟焦化）的副产，原油价格影响其成本端与炼厂开工；但石油焦价格更多由下游电解铝预焙阳极、锂电负极材料需求、地炼焦化开工与进口焦到港决定，与原油经常阶段性背离（2018 年以来日涨跌相关系数约 0.02，年均比值在 0.37–0.86 间波动）。因此布伦特只作能源成本锚，不能用它单独解释石油焦的涨跌。</div>
+    <div><b>关于「实时曲线」</b>　顶部「布伦特实时 / 实时比价」与「布伦特分时与石油焦实时比价」卡片，在你打开本页时直连新浪外盘期货分时接口（<code>GlobalFuturesService.getGlobalFuturesMinLine?symbol=OIL</code>，约 09:00 至次日 06:00 北京时间）抓取一次，不落盘、不自动轮询，休市或接口不可达时只显示归档收盘价。石油焦本身没有分钟级行情，曲线中石油焦价格取最新一期生意社基准价固定、汇率取最新 ECB 参考汇率固定，只有布伦特在动；因此这不是石油焦的盘中走势，而是当日油价波动下的实时比价轨迹，也不做历史分时归档。生意社 14:00 的「企业报价动态」与盘后各炼厂调价属于不同口径，未混入本曲线。</div>
     <div><b>年度口径</b>　年度涨跌 = 年末收盘 ÷ 上年末收盘 − 1；2018 年为样本首年（自 01-02 起，以首日价格为基），2026 年为年初至今，均不与完整年度直接可比。年度最高/最低取日线价格极值。</div>
     <div class="sign">
       <span>行情数据归数据提供方所有，本页仅作记录与研究之用，不构成交易建议</span>
@@ -704,6 +729,194 @@ $('seg').addEventListener('click', (e) => {
 });
 $('moreBtn').addEventListener('click', () => { LIMIT += PAGE; renderTable(); });
 
+/* ---------------- 布伦特分时 + 石油焦实时比价：每次打开页面抓一次，不轮询 ----------------
+   石油焦没有分钟级行情（生意社只有每日基准价/日榜），所以本曲线中石油焦价取最新归档基准价固定、
+   汇率取最新 ECB 值固定，只有布伦特在动；波动全部来自布伦特分时，不是石油焦在跳动。 */
+const SINA_OIL_MIN_API = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesMinLine?symbol=OIL';
+
+function parseOilMin(data){
+  const rows = Array.isArray(data) ? data : (data && (data.minLine_1d || data.minLine));
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const f0 = rows[0];
+  if (!Array.isArray(f0) || f0.length < 6) return null;
+  const date = String(f0[0] || '');
+  let prevClose = Number(f0[1]);
+  if (!isFinite(prevClose) || prevClose <= 0) prevClose = null;
+  const pts = [];
+  // 首行：[日期, 昨结, "ice", "", 时间, 价, 成交量, 0, 均价, 时间戳]
+  const t0 = String(f0[4] || ''), p0 = Number(f0[5]);
+  if (/^\d{2}:\d{2}$/.test(t0) && isFinite(p0) && p0 > 0){
+    pts.push([t0, p0, f0[6] != null ? Number(f0[6]) : null, f0[8] != null ? Number(f0[8]) : null]);
+  }
+  // 其余行：[时间, 价, 成交量, 0, 均价, 时间戳]
+  for (let i = 1; i < rows.length; i++){
+    const r = rows[i];
+    if (!Array.isArray(r) || r.length < 2) continue;
+    const t = String(r[0] || ''), p = Number(r[1]);
+    if (/^\d{2}:\d{2}$/.test(t) && isFinite(p) && p > 0){
+      pts.push([t, p, r[2] != null ? Number(r[2]) : null, r[4] != null ? Number(r[4]) : null]);
+    }
+  }
+  if (!pts.length) return null;
+  const last = pts[pts.length - 1];
+  return { date, prevClose, rows: pts, price: last[1], time: last[0] };
+}
+
+function renderRt(rt, errText){
+  const el = $('rtLine');
+  const c = COKE_ROWS.length ? COKE_ROWS[COKE_ROWS.length - 1] : null;
+  if (!rt){
+    el.innerHTML = `<span class="mut">布伦特实时暂不可用${errText ? '（' + errText + '）' : ''} · 仅显示归档收盘价</span>`;
+    $('minMeta').textContent = '打开页面时直连新浪布伦特分时抓取一次；当前不可用（休市或行情源不可达），不显示旧曲线';
+    $('chartMin').innerHTML = `<text x="480" y="178" text-anchor="middle" fill="#8a92a2" font-size="12">实时分时暂不可用（休市或行情源不可达）</text>`;
+    return;
+  }
+  drawLive(rt);
+  const fx = c ? c.fx : null, price = c ? c.p.price : null;
+  const ratio = (fx && price && rt.price > 0) ? price / (rt.price * BBL_PER_TON * fx) : null;
+  let chg = '';
+  if (rt.prevClose){
+    const d = rt.price - rt.prevClose, p = d / rt.prevClose * 100;
+    chg = `<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : ''}${fmt(d, 2)}（${d >= 0 ? '+' : ''}${fmt(p)}%）</span>`;
+  }
+  el.innerHTML = `<span>布伦特实时</span><b class="num">${fmt(rt.price, 2)}</b>${chg}` +
+    `<span class="div"></span><span>石油焦 ÷ 布伦特实时比价</span><b class="num">${ratio != null ? fmt(ratio, 3) : '—'}</b>` +
+    `<span class="mut">${rt.date} ${rt.time || ''} · 石油焦固定 ${price != null ? fmtInt(price) : '—'} 元/吨 · 打开页面抓取一次，不自动刷新</span>`;
+}
+
+function drawLive(rt){
+  const svg = $('chartMin');
+  const meta = $('minMeta');
+  svg.innerHTML = '';
+  const rows = rt.rows || [], n = rows.length;
+  const c = COKE_ROWS.length ? COKE_ROWS[COKE_ROWS.length - 1] : null;
+  const fx = c ? c.fx : null, cokePrice = c ? c.p.price : null;
+  if (!n || !c || !fx || !cokePrice){
+    meta.textContent = '缺少石油焦归档价或汇率，无法计算实时比价';
+    svg.innerHTML = `<text x="480" y="178" text-anchor="middle" fill="#8a92a2" font-size="12">暂无实时比价数据</text>`;
+    return;
+  }
+  const W = 960, H = 340, PL = 58, PR = 16;
+  const T1 = 28, T2 = 148;     // 上：布伦特分时
+  const B1 = 200, B2 = 306;    // 下：实时比价
+  const X = (i) => n === 1 ? (PL + (W - PL - PR) / 2) : PL + i * (W - PL - PR) / (n - 1);
+
+  const bvals = rows.map(r => r[1]).concat(rt.prevClose != null ? [rt.prevClose] : []);
+  let lo = Math.min(...bvals), hi = Math.max(...bvals);
+  const bpad = (hi - lo) * 0.14 || 0.2;
+  lo -= bpad; hi += bpad;
+  const step1 = niceStep((hi - lo) / 3);
+  const Y1 = (v) => T1 + (1 - (v - lo) / (hi - lo)) * (T2 - T1);
+
+  const ratios = rows.map(r => cokePrice / (r[1] * BBL_PER_TON * fx));
+  let rlo = Math.min(...ratios), rhi = Math.max(...ratios);
+  const rpad = (rhi - rlo) * 0.22 || 0.002;
+  rlo -= rpad; rhi += rpad;
+  const step2 = niceStep((rhi - rlo) / 3);
+  const Y2 = (v) => B1 + (1 - (v - rlo) / (rhi - rlo)) * (B2 - B1);
+
+  for (let v = Math.ceil(lo / step1) * step1; v <= hi + 1e-9; v += step1){
+    const y = Y1(v);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#eef0f3"/>
+       <text x="${PL - 8}" y="${y + 3.5}" text-anchor="end" fill="#8a92a2" font-size="10.5">${fmt(v, 2)}</text>`);
+  }
+  for (let v = Math.ceil(rlo / step2) * step2; v <= rhi + 1e-9; v += step2){
+    const y = Y2(v);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#eef0f3"/>
+       <text x="${PL - 8}" y="${y + 3.5}" text-anchor="end" fill="#8a92a2" font-size="10.5">${fmt(v, 3)}</text>`);
+  }
+  svg.insertAdjacentHTML('beforeend',
+    `<text x="${PL + 2}" y="${T1 - 10}" fill="#b0823c" font-size="11" font-weight="600">布伦特分时（美元/桶）</text>` +
+    `<text x="${PL + 2}" y="${B1 - 14}" fill="#6b4f9e" font-size="11" font-weight="600">石油焦 ÷ 布伦特折元/吨（石油焦固定 ${fmtInt(cokePrice)} 元/吨 · USD/CNY ${fmt(fx, 4)}）</text>`);
+
+  if (rt.prevClose != null){
+    const y = Y1(rt.prevClose);
+    svg.insertAdjacentHTML('beforeend',
+      `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#8a92a2" stroke-width="1" stroke-dasharray="4 4" stroke-opacity=".65"/>` +
+      `<text x="${W - PR - 2}" y="${y - 5}" text-anchor="end" fill="#8a92a2" font-size="10.5">昨结 ${fmt(rt.prevClose, 2)}</text>`);
+  }
+
+  const segsFor = (getter, Y) => {
+    const out = []; let cur = [];
+    rows.forEach((r, i) => {
+      const v = getter(r);
+      if (v == null || !isFinite(v)){ if (cur.length){ out.push(cur); cur = []; } return; }
+      cur.push([X(i), Y(v)]);
+    });
+    if (cur.length) out.push(cur);
+    return out;
+  };
+  strokeSegs(svg, segsFor(r => r[1], Y1), '#b0823c', 1.6);
+  strokeSegs(svg, segsFor(r => cokePrice / (r[1] * BBL_PER_TON * fx), Y2), '#6b4f9e', 1.6);
+
+  // 末端点
+  const lastIdx = n - 1, lr = rows[lastIdx];
+  const lratio = cokePrice / (lr[1] * BBL_PER_TON * fx);
+  svg.insertAdjacentHTML('beforeend',
+    `<circle cx="${X(lastIdx)}" cy="${Y1(lr[1])}" r="2.8" fill="#b0823c"/>` +
+    `<circle cx="${X(lastIdx)}" cy="${Y2(lratio)}" r="2.8" fill="#6b4f9e"/>`);
+
+  // x 轴时间刻度（首、尾 + 中间等距，避免拥挤）
+  const picks = [];
+  const cnt = n >= 6 ? 6 : n;
+  for (let k = 0; k < cnt; k++) picks.push(Math.round(k * (n - 1) / (cnt - 1 || 1)));
+  const used = new Set();
+  for (const i of picks){
+    if (used.has(i)) continue;
+    used.add(i);
+    const anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
+    const x = i === 0 ? PL : (i === n - 1 ? W - PR : X(i));
+    svg.insertAdjacentHTML('beforeend',
+      `<text x="${x}" y="${H - 10}" text-anchor="${anchor}" fill="#8a92a2" font-size="10.5">${rows[i][0]}</text>`);
+  }
+
+  const tip = $('tip');
+  svg.onmousemove = (e) => {
+    const rect = svg.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / rect.width * W;
+    let best = 0, bd = Infinity;
+    rows.forEach((r, i) => { const d = Math.abs(X(i) - sx); if (d < bd){ bd = d; best = i; } });
+    const r = rows[best];
+    const cny = r[1] * BBL_PER_TON * fx;
+    const ratio = cokePrice / cny;
+    const d = rt.prevClose != null ? r[1] - rt.prevClose : null;
+    tip.className = 'tip on';
+    tip.innerHTML = `<b>${rt.date} ${r[0]}</b><br>` +
+      `布伦特 ${fmt(r[1], 2)} 美元/桶` + (d != null ? `（${d >= 0 ? '+' : ''}${fmt(d, 2)}）` : '') + `<br>` +
+      `折元/吨 ${fmtInt(cny)} · 石油焦固定 ${fmtInt(cokePrice)}<br>` +
+      `实时比价 ${fmt(ratio, 3)}`;
+    tip.style.left = Math.min(e.clientX + 12, innerWidth - 230) + 'px';
+    tip.style.top = Math.max(8, e.clientY - 74) + 'px';
+  };
+  svg.onmouseleave = () => { tip.className = 'tip'; };
+
+  meta.textContent = `${rt.date} ${weekday(rt.date)} · 布伦特分时 ${n} 根（09:00 起，截至 ${rt.time}）· 石油焦固定最新基准价 ${fmtInt(cokePrice)} 元/吨 · 打开页面时抓取一次，不自动刷新、不归档`;
+}
+
+function loadRealtime(){
+  const hadT = Object.prototype.hasOwnProperty.call(window, 't');
+  const prevT = window.t;
+  let done = false;
+  const finish = () => { if (done) return false; done = true; clearTimeout(timer); return true; };
+  const timer = setTimeout(() => { if (finish()) renderRt(null, '超时'); }, 8000);
+  const s = document.createElement('script');
+  s.async = true;
+  s.src = SINA_OIL_MIN_API + '&_=' + Date.now();
+  s.onload = () => {
+    if (!finish()) return;
+    const data = window.t;
+    try { if (hadT) window.t = prevT; else delete window.t; } catch (e) {}
+    s.remove();
+    const rt = parseOilMin(data);
+    if (!rt) { renderRt(null, '返回为空'); return; }
+    renderRt(rt);
+  };
+  s.onerror = () => { if (finish()) { s.remove(); renderRt(null, '行情源不可达'); } };
+  document.head.appendChild(s);
+}
+
 (async () => {
   try {
     const r = await fetch('./coke_data.json?_=' + Date.now(), { cache: 'no-store' });
@@ -712,6 +925,8 @@ $('moreBtn').addEventListener('click', () => { LIMIT += PAGE; renderTable(); });
     ingest(data);
   } catch (e) {
     setStatus('err', '数据加载失败：' + (e && e.message ? e.message : e));
+  } finally {
+    loadRealtime();
   }
 })();
 </script>
