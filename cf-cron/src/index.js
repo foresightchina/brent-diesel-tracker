@@ -167,6 +167,44 @@ function checkSlot(ms) {
   return CHECK_SLOTS.some(([ch, cm]) => h === ch && m >= cm && m <= cm + 5);
 }
 
+function shiftDate(date, days) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 大商所日历下的“应有交易日”：16:00（北京）后算当天，之前算上一交易日；周末与休市日回退。
+ *  休市日历由 status.json 附带下发；未覆盖当前年份时 known=false，不据此告警。 */
+function cnExpectedDate(ms, st) {
+  const bj = new Date(ms + 8 * 3600 * 1000);
+  let d = bj.toISOString().slice(0, 10);
+  if (bj.getUTCHours() < 16) d = shiftDate(d, -1);
+  const list = st && Array.isArray(st.holidays) ? st.holidays : [];
+  const from = st && st.holidayFrom ? st.holidayFrom : '';
+  const to = st && st.holidayTo ? st.holidayTo : '';
+  const known = list.length > 0 && d >= from && d <= to;
+  if (!known) return { date: d, known: false };
+  const hol = new Set(list);
+  let x = d;
+  for (let i = 0; i < 90; i++) {
+    const w = new Date(x + 'T00:00:00Z').getUTCDay();
+    if (w !== 0 && w !== 6 && !hol.has(x)) break;
+    x = shiftDate(x, -1);
+  }
+  return { date: x, known: true };
+}
+
+function cnPrevTradeDay(d, st) {
+  const hol = new Set(st && Array.isArray(st.holidays) ? st.holidays : []);
+  let x = d;
+  for (let i = 0; i < 90; i++) {
+    const w = new Date(x + 'T00:00:00Z').getUTCDay();
+    if (w !== 0 && w !== 6 && !hol.has(x)) return x;
+    x = shiftDate(x, -1);
+  }
+  return x;
+}
+
 /** 应有数据的最新交易日（北京时间）。体检都在收盘后跑，所以工作日就是今天，周末回退到周五。 */
 function expectedDate(ms) {
   const bj = new Date(ms + 8 * 3600 * 1000);
@@ -189,7 +227,25 @@ async function healthCheck(env) {
   }
 
   const last = st && st.lastDate ? st.lastDate : null;
-  const healthy = !!last && last >= expected;
+  const now = Date.now();
+  const issues = [];
+  if (!(last && last >= expected)) {
+    issues.push(`布伦特最新交易日 ${last || '空'}，按交易日历应为 ${expected}`);
+  }
+  // 液化气 PG 与汇率 USD/CNY 单独断更也要能报出来（以前只盯布伦特的 lastDate）
+  const cn = cnExpectedDate(now, st);
+  if (cn.known && st) {
+    if (st.pgLastDate != null && !(st.pgLastDate >= cn.date)) {
+      issues.push(`液化气 PG 最新交易日 ${st.pgLastDate || '空'}，按大商所日历应为 ${cn.date}`);
+    }
+    if (st.fxLastDate != null) {
+      const fxNeed = cnPrevTradeDay(shiftDate(cn.date, -1), st);
+      if (!(st.fxLastDate >= fxNeed)) {
+        issues.push(`汇率 USD/CNY 最新 ${st.fxLastDate || '空'}，至少应到 ${fxNeed}`);
+      }
+    }
+  }
+  const healthy = !!st && issues.length === 0;
 
   const open = await openAlerts(env);
   if (healthy) {
@@ -198,7 +254,7 @@ async function healthCheck(env) {
   }
 
   const detail = st
-    ? `最新交易日 ${last || '空'}，按交易日历应为 ${expected}`
+    ? issues.join('；')
     : `docs/status.json 读不到（${readErr || '未知原因'}）`;
   if (open.length) return { ok: true, healthy: false, last, expected, detail, alreadyAlerted: true };
 
@@ -226,8 +282,8 @@ async function createAlert(env, expected, last, detail) {
   const body = [
     `自动体检发现行情台账停更：${detail}。`,
     '',
-    '- 主口径：新浪期货布伦特连续（OIL）；副口径：东方财富布伦特当月连续；另含柴油',
-    '- 体检入口：`docs/status.json`（抓取每次写盘时同步生成，约 180 字节）',
+    '- 主口径：新浪期货布伦特连续（OIL）；副口径：东方财富布伦特当月连续；另含柴油、液化气 PG、ECB 汇率 USD/CNY',
+    '- 体检入口：`docs/status.json`（抓取每次写盘时同步生成）',
     '- 抓取任务：`.github/workflows/scrape.yml`，由 Cloudflare Worker 到点派单',
     '',
     '若当天是英美公共假期（ICE 休市）导致没有新交易日，本条可直接关闭。',

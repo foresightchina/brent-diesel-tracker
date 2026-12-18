@@ -52,6 +52,10 @@
   .hero-price .u{font-size:14px;color:var(--ink-3);font-weight:500}
   .chg{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;margin-top:4px}
   .chg.up{color:var(--up)} .chg.down{color:var(--down)} .chg.flat{color:var(--ink-3)}
+  .rt{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);
+    margin-top:10px;padding:6px 11px;border:1px solid var(--line-soft);border-radius:8px;background:#fafbfc;max-width:100%}
+  .rt b{font-weight:650;color:var(--ink);font-size:14px}
+  .rt .mut{color:var(--ink-3);font-size:11.5px}
   .hero-foot{display:flex;gap:26px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
   .kv .k{font-size:11.5px;color:var(--ink-3)}
   .kv .v{font-size:15px;font-weight:600;margin-top:1px}
@@ -161,6 +165,7 @@
   <div class="notice">
     <b>口径</b>
     <span>液化气取大商所 PG 主力连续（新浪 PG0 日线，收盘价，元/吨）；布伦特取新浪 OIL 收盘（与首页同源）。布伦特折元/吨 = Brent 收盘 × 7.33 桶/吨 × USD/CNY（ECB 参考汇率）。比值 = PG 收盘 ÷ 布伦特折元/吨，1.00 即液化气吨价与原油吨价持平，低于 1 为折价、高于 1 为溢价。
+    <b>同日收盘比</b>：比值按同一日历日的收盘价对齐——PG 15:00 收盘、布伦特当日收盘（北京时间次日凌晨）、ECB 当日汇率（北京时间当晚），后两者不是 PG 收盘时点可知的价，因此它不是可实时成交的比价；顶部「PG 实时」是打开页面时另抓一次的新浪分时价，只作当下报价参考，不参与统计与分位。PG 开市而 ICE 休市（耶稣受难日、圣诞等）的 12 天没有同日布伦特收盘，比值留空、不计入统计（比值样本 1,619 天）。
     <b>样本长度</b>：PG 期货 2020-03-30 才上市，所以期货段只有 6 年多，不存在 2016–2020 的 PG 行情；布伦特线可回溯至 2016-11。页面标题沿用「近十年」，但图中较早一段只有布伦特一条线，不会拿别的东西冒充液化气。
     <b>暂缺口径</b>：沙特 CP、FEI 丙烷、石脑油 MOPJ、华南民用气现货、VLGC 运费都属付费数据、没有免费自动接口，目前不在本页；因此本页只能回答「液化气相对原油的贵贱」，回答不了「丙烷对石脑油的化工利润」。</span>
   </div>
@@ -173,6 +178,7 @@
         <span class="u">元 / 吨</span>
       </div>
       <div class="chg flat" id="heroSub">加载中…</div>
+      <div class="rt" id="rtLine"><span class="mut">实时价加载中…</span></div>
       <div class="hero-foot">
         <div class="kv"><div class="k">交易日</div><div class="v" id="asOf">—</div></div>
         <div class="kv"><div class="k">布伦特收盘</div><div class="v num" id="fBrent">—</div></div>
@@ -193,6 +199,7 @@
         <div class="row"><span class="k">当前所处分位</span><span class="v num" id="rPct">—</span></div>
         <div class="row"><span class="k">USD/CNY</span><span class="v num" id="rFx">—</span></div>
         <div class="row"><span class="k">已归档交易日（PG）</span><span class="v num" id="rDays">—</span></div>
+        <div class="row"><span class="k">比值样本（有同日布伦特）</span><span class="v num" id="rRatioN">—</span></div>
       </div>
     </section>
   </div>
@@ -258,10 +265,10 @@
 
   <footer>
     <div class="sep"></div>
-    <div><b>数据来源</b>　PG 取新浪财经内盘期货日线 PG0（大商所液化气主力连续，收盘/结算/成交/持仓）；布伦特取新浪财经 OIL 日线收盘（与首页「布伦特开盘价」同一来源，两页布伦特数字一致）；汇率取欧洲央行参考汇率（经 frankfurter.dev 镜像，美元兑人民币）。归档由 GitHub Actions 每 30 分钟同步一次，并落盘 <code>docs/lpg_data.json</code>。</div>
-    <div><b>折算与比值</b>　布伦特折元/吨 = 布伦特收盘（美元/桶）× 7.33 桶/吨 × USD/CNY。液化气：原油的吨价比值 = PG 收盘 ÷ 布伦特折元/吨。均值与 ±1σ 为 PG 上市以来（2020-03-30 起）全样本的算术统计，不随上方「近 1 年 / 近 3 年 / 全部」切换而改变——不同窗口的均值不具备可比性，所以只给一套全样本基准。分位 = 样本中不高于当日比值的交易日占比。</div>
+    <div><b>数据来源</b>　PG 取新浪财经内盘期货日线 PG0（大商所液化气主力连续，收盘/结算/成交/持仓）；布伦特取新浪财经 OIL 日线收盘（与首页「布伦特开盘价」同一来源，两页布伦特数字一致）；汇率取欧洲央行参考汇率（经 frankfurter.dev 镜像，美元兑人民币）。归档由 GitHub Actions 约每 5 分钟同步一次（Cloudflare Worker 派单，工作流自带 30 分钟定时兜底），并落盘 <code>docs/lpg_data.json</code>。顶部「PG 实时」在你打开本页时直连新浪期货分时接口（PG0）抓取一次，不落盘、不自动轮询。</div>
+    <div><b>折算与比值</b>　布伦特折元/吨 = 布伦特收盘（美元/桶）× 7.33 桶/吨 × USD/CNY。液化气：原油的吨价比值 = PG 收盘 ÷ 布伦特折元/吨（同日收盘价之比）。均值与 ±1σ 为 PG 上市以来（2020-03-30 起）全样本的算术统计，不随上方「近 1 年 / 近 3 年 / 全部」切换而改变——不同窗口的均值不具备可比性，所以只给一套全样本基准。分位 = 样本中不高于当日比值的交易日占比；ICE 休市或同日布伦特缺值的交易日不进样本（比值样本 1,619 / PG 1,631 天）。</div>
     <div><b>为什么用布伦特、以及它管不到的地方</b>　布伦特是液化气的上游能源成本锚：液化气来自炼厂副产与天然气处理，原油强弱决定了它的成本地板，所以用布伦特折吨价做分母足够回答「液化气相对原油贵不贵」。但液化气有自己的季节性（冬季民用取暖）、化工需求（PDH 丙烷脱氢）与运费（VLGC），离原油走势阶段性脱钩是常态；想解释这些，需要沙特 CP、FEI 丙烷与石脑油 MOPJ 价差——均为付费数据，本页暂缺，未用近似值替代。</div>
-    <div><b>连续合约</b>　PG0 为主力连续合约，换月时会出现跳空，属正常现象；年度统计的「年度涨跌」按年内首个交易日收盘对最后一个交易日收盘计算，跨年不结转。</div>
+    <div><b>连续合约与年度口径</b>　PG0 为主力连续合约，换月时会出现跳空、未做复权，换月日的「涨跌」与年度最高/最低含合约切换跳变。年度涨跌 = 年末收盘 ÷ 上年末收盘 − 1；2020 年为上市当年（自 03-30 起，以首日开盘为基），不与完整年度直接可比。</div>
     <div class="sign">
       <span>行情数据归交易所及数据提供方所有，本页仅作记录与研究之用，不构成交易建议</span>
       <span class="by">BRETT 个人授权制作</span>
@@ -284,8 +291,13 @@ let PG_ROWS = [];    // 有 PG 的日期，升序
 let STAT = null;     // {mean, sd, n, min, max}
 let RANGE = 0;
 let LIMIT = PAGE;
+let CN_HOLIDAYS = new Set();
+let HOL_FROM = '', HOL_TO = '';
 
 const weekday = (s) => { const d = new Date(s + 'T00:00:00'); return isNaN(d) ? '' : WEEK[d.getDay()]; };
+const shiftDay = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const bjToday = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+const isCnTradeDay = (s) => { const w = new Date(s + 'T00:00:00Z').getUTCDay(); return w !== 0 && w !== 6 && !CN_HOLIDAYS.has(s); };
 
 /* ---------------- 顶部 ---------------- */
 function setStatus(kind, text){
@@ -293,12 +305,17 @@ function setStatus(kind, text){
   $('statusText').textContent = text;
 }
 
+/** 应有数据的最新大商所交易日（北京时间，16:00 前算上一交易日）。
+ *  休市日历随 lpg_data.json 的 meta 下发；未覆盖当前年份时 known=false，退回自然日宽限。 */
 function expectedTradeDate(){
   const bj = new Date(Date.now() + 8 * 3600 * 1000);
-  const d = new Date(Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate()));
-  if (bj.getUTCHours() < 16) d.setUTCDate(d.getUTCDate() - 1);
-  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
+  let d = bj.toISOString().slice(0, 10);
+  if (bj.getUTCHours() < 16) d = shiftDay(d, -1);
+  const known = CN_HOLIDAYS.size > 0 && d >= HOL_FROM && d <= HOL_TO;
+  if (!known) return { date: d, known: false };
+  let x = d;
+  for (let i = 0; i < 90; i++){ if (isCnTradeDay(x)) break; x = shiftDay(x, -1); }
+  return { date: x, known: true };
 }
 
 function renderTop(meta){
@@ -332,18 +349,25 @@ function renderTop(meta){
   $('rPct').textContent = pctOf(last.ratio) + '%';
   $('rFx').textContent = fmt(last.fx, 4);
   $('rDays').textContent = PG_ROWS.length.toLocaleString('zh-CN');
+  $('rRatioN').textContent = STAT && STAT.n ? STAT.n.toLocaleString('zh-CN') : '—';
 
-  const exp = expectedTradeDate();
+  const expObj = expectedTradeDate();
+  const exp = expObj.date;
   const gap = Math.round((new Date(exp) - new Date(last.date)) / 86400000);
-  const stale = last.date < exp;
-  $('freshTag').textContent = gap <= 0 ? '今日' : gap === 1 ? '上一交易日' : `${gap} 个自然日前`;
+  // 日历覆盖内按大商所交易日比对；日历未覆盖当前年份时退回自然日宽限，避免节假日误报
+  const natGap = Math.round((new Date(bjToday()) - new Date(last.date)) / 86400000);
+  const stale = expObj.known ? last.date < exp : natGap > 12;
+  $('freshTag').textContent = stale && !expObj.known ? `${natGap} 个自然日前`
+    : gap <= 0 ? '今日' : gap === 1 ? '上一交易日' : `${gap} 个自然日前`;
   $('freshTag').style.background = stale ? 'rgba(209,139,44,.12)' : '#f2f4f7';
   $('freshTag').style.color = stale ? '#a5701f' : 'var(--ink-2)';
 
   const arch = meta.lastSync ? '归档 ' + String(meta.lastSync).slice(0, 16) : '归档 —';
   // 布伦特在 PG 收盘后（或次日凌晨）才更新，PG 比它晚一天属于正常——
   // 只有当 PG 自身落后于应到的交易日才告警
-  if (stale) setStatus('warn', `PG 归档停在 ${last.date}，按交易日历应有 ${exp}	·	${arch}`);
+  if (stale) setStatus('warn', expObj.known
+    ? `PG 归档停在 ${last.date}，按大商所交易日历应有 ${exp}	·	${arch}`
+    : `PG 已 ${natGap} 个自然日未更新（休市日历未覆盖 ${bjToday().slice(0, 4)} 年，按宽限口径）	·	${arch}`);
   else if (meta.lastError) setStatus('warn', '部分数据源同步异常	·	' + arch);
   else setStatus('ok', arch);
 }
@@ -352,7 +376,7 @@ function renderTop(meta){
 function pctOf(v){
   if (!STAT || !STAT.n) return '—';
   let c = 0;
-  for (const r of PG_ROWS) if (r.ratio <= v) c++;
+  for (const r of PG_ROWS) if (r.ratio != null && r.ratio <= v) c++;
   return (c / STAT.n * 100).toFixed(1);
 }
 
@@ -553,20 +577,27 @@ function renderYearly(){
     $('yearBody').innerHTML = '<tr><td colspan="9" class="empty">暂无数据</td></tr>';
     return;
   }
-  $('yearMeta').textContent = `共 ${years.length} 个年度，按年份倒序`;
+  $('yearMeta').textContent = `共 ${years.length} 个年度，按年份倒序；2020 年为上市当年（自 03-30 起）`;
+  // 年度涨跌 = 年末收盘 ÷ 上年末收盘 − 1；首年（2020）无上年末，改以首日开盘为基
+  const yearLastClose = new Map([...byYear.keys()].map(y => {
+    const rs = byYear.get(y);
+    return [y, rs[rs.length - 1].p.close];
+  }));
 
   $('yearBody').innerHTML = years.map(y => {
     const rows = byYear.get(y);
     const first = rows[0].p, last = rows[rows.length - 1].p;
     const hi = Math.max(...rows.map(r => r.p.high));
     const lo = Math.min(...rows.map(r => r.p.low));
-    const chg = first.open ? (last.close - first.open) / first.open * 100 : null;
+    const prevYearClose = yearLastClose.get(String(Number(y) - 1));
+    const base = prevYearClose != null ? prevYearClose : first.open;
+    const chg = base ? (last.close - base) / base * 100 : null;
     const avg = rows.reduce((s, r) => s + r.p.close, 0) / rows.length;
     const rs = rows.filter(r => r.ratio != null);
     const avgR = rs.length ? rs.reduce((s, r) => s + r.ratio, 0) / rs.length : null;
     const cls = chg === null ? '' : chg >= 0 ? 'up' : 'down';
     return `<tr>
-      <td><span class="d-date">${y}</span>${y === String(new Date().getFullYear()) ? '<span class="d-week">年初至今</span>' : ''}</td>
+      <td><span class="d-date">${y}</span>${y === '2020' ? '<span class="d-week">自 03-30 起</span>' : ''}${y === String(new Date().getFullYear()) ? '<span class="d-week">年初至今</span>' : ''}</td>
       <td class="num">${rows.length}</td>
       <td class="num">${fmtInt(first.open)}</td>
       <td class="num">${fmtInt(hi)}</td>
@@ -667,7 +698,11 @@ function ingest(data){
     STAT = { mean: null, sd: null, n: 0, min: null, max: null };
   }
 
-  renderTop(data.meta || {});
+  const meta = data.meta || {};
+  CN_HOLIDAYS = new Set(Array.isArray(meta.holidays) ? meta.holidays : []);
+  HOL_FROM = meta.holidayFrom || '';
+  HOL_TO = meta.holidayTo || '';
+  renderTop(meta);
   if (!STAT.n){
     setStatus('err', '没有可配对的交易日（PG 与布伦特无重叠）');
     return;
@@ -686,6 +721,66 @@ $('seg').addEventListener('click', (e) => {
 });
 $('moreBtn').addEventListener('click', () => { LIMIT += PAGE; renderTable(); });
 
+/* ---------------- PG 实时价：每次打开页面抓一次，不轮询 ---------------- */
+const SINA_MIN_API = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/InnerFuturesNewService.getMinLine?symbol=PG0';
+
+function parseMinLine(rows){
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const f0 = rows[0], last = rows[rows.length - 1];
+  if (!Array.isArray(last) || last.length < 2) return null;
+  const price = Number(last[1]);
+  if (!isFinite(price) || price <= 0) return null;
+  const prevRaw = f0 && f0.length >= 7 ? Number(f0[5]) : null;
+  return {
+    price,
+    time: String(last[0] || ''),
+    date: f0 && f0.length >= 7 ? String(f0[6] || '') : '',
+    prevClose: prevRaw != null && isFinite(prevRaw) && prevRaw > 0 ? prevRaw : null,
+  };
+}
+
+function renderRt(rt, errText){
+  const el = $('rtLine');
+  if (!rt){
+    el.innerHTML = `<span class="mut">PG 实时价暂不可用${errText ? '（' + errText + '）' : ''}　·　仅显示归档收盘价</span>`;
+    return;
+  }
+  let base = rt.prevClose;
+  if (base == null){
+    const prev = [...PG_ROWS].reverse().find(r => r.date < rt.date);
+    base = prev ? prev.p.close : null;
+  }
+  let chg = '';
+  if (base){
+    const c = rt.price - base, p = c / base * 100;
+    chg = `<span class="${c >= 0 ? 'up' : 'down'}">${c >= 0 ? '+' : ''}${fmtInt(c)}（${c >= 0 ? '+' : ''}${fmt(p)}%）</span>`;
+  }
+  el.innerHTML = `<span>PG 实时</span><b class="num">${fmtInt(rt.price)}</b>${chg}` +
+    `<span class="mut">${rt.date || ''} ${rt.time || ''}　·　打开页面时抓取一次，不自动刷新</span>`;
+}
+
+function loadRealtime(){
+  const hadT = Object.prototype.hasOwnProperty.call(window, 't');
+  const prevT = window.t;
+  let done = false;
+  const finish = () => { if (done) return false; done = true; clearTimeout(timer); return true; };
+  const timer = setTimeout(() => { if (finish()) renderRt(null, '超时'); }, 8000);
+  const s = document.createElement('script');
+  s.async = true;
+  s.src = SINA_MIN_API + '&_=' + Date.now();
+  s.onload = () => {
+    if (!finish()) return;
+    const arr = window.t;
+    try { if (hadT) window.t = prevT; else delete window.t; } catch (e) {}
+    s.remove();
+    const rt = parseMinLine(arr);
+    if (!rt) { renderRt(null, '返回为空'); return; }
+    renderRt(rt);
+  };
+  s.onerror = () => { if (finish()) { s.remove(); renderRt(null, '行情源不可达'); } };
+  document.head.appendChild(s);
+}
+
 (async () => {
   try {
     const r = await fetch('./lpg_data.json?_=' + Date.now(), { cache: 'no-store' });
@@ -694,6 +789,8 @@ $('moreBtn').addEventListener('click', () => { LIMIT += PAGE; renderTable(); });
     ingest(data);
   } catch (e) {
     setStatus('err', '数据加载失败：' + (e && e.message ? e.message : e));
+  } finally {
+    loadRealtime();
   }
 })();
 </script>

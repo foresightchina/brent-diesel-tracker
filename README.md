@@ -8,7 +8,7 @@
 | `/spread` | 布伦特 × 柴油（EN590 基准）价差台账 | 东方财富 `112.B00Y` / `112.G00Y` |
 | `/lpg` | 液化气（PG 主力连续）× 布伦特：同币种吨价对照、比值与 ±1σ 区间、年度统计 | 新浪内盘期货 `PG0` + 新浪 `OIL` 收盘 + ECB 美元人民币汇率（经 frankfurter.dev） |
 
-数据由 GitHub Actions 每 30 分钟自动抓取、归档、提交，页面由 GitHub Pages 托管。
+数据由 GitHub Actions 约每 5 分钟自动抓取、归档、提交（Cloudflare Worker 派单，工作流自带 30 分钟定时兜底），页面由 GitHub Pages 托管。
 不需要自己的服务器，不需要 API 密钥，不需要任何一台电脑开机。
 
 ---
@@ -21,10 +21,9 @@
    - 网页上传：仓库首页 → **Add file** → **Upload files** → 把本文件夹内的所有文件拖进去 → Commit。
    - 注意：`.github` 是隐藏目录，拖拽可能漏掉。上传后务必确认仓库里有
      `.github/workflows/scrape.yml` 这个文件，否则定时任务不会生效。
-3. 开启网页托管：仓库 **Settings** → **Pages** →
-   - Source 选 **Deploy from a branch**
-   - Branch 选 **main**，目录选 **/docs**
-   - 点 **Save**
+3. 开启网页托管：仓库 **Settings** → **Pages** → Source 选 **GitHub Actions**
+   （由 `.github/workflows/pages.yml` 打包 `docs/` 并部署。不要选 “Deploy from a branch”：
+   分支源自动构建有每小时 10 次的软限，本仓库约 5 分钟提交一次会顶到限制，Actions 部署不受此限）。
 4. 等 1–2 分钟，页面地址是 `https://<你的用户名>.github.io/<仓库名>/`
    价差页是 `https://<你的用户名>.github.io/<仓库名>/spread.html`
 5. 验证定时任务：仓库 **Actions** 标签页 → 左侧「抓取行情并更新台账」→
@@ -40,18 +39,21 @@ Cloudflare Worker（cron 每 5 分钟，见 cf-cron/）
        ↓
 GitHub Actions
   └─ node scripts/scrape.js
-       ├─ 抓新浪日线        → brent
+       ├─ 抓新浪布伦特日线    → brent
        ├─ 抓东财布伦特日线   → emBrent
-       └─ 抓东财柴油日线     → gasoil
+       ├─ 抓东财柴油日线     → gasoil
+       ├─ 抓新浪 PG0 日线    → pg
+       └─ 抓 ECB 汇率        → fx
        ↓ 合并进 data/store.json（开盘价一经记录不再改动）
-       ↓ 生成 docs/data.json
+       ↓ 生成 docs/data.json、docs/lpg_data.json、docs/status.json
   └─ git commit && git push
        ↓
-GitHub Pages 检测到变更 → 1 分钟内自动重新发布
+部署工作流（pages.yml，由抓取完成自动触发）→ 打包 docs/ 发布到 GitHub Pages（约 1 分钟）
        ↓
 浏览器打开页面
-  ├─ 先读 docs/data.json（历史归档，2500+ 个交易日）
-  └─ 再直连东财行情接口取当前价（跨域已放开），每 30 秒跟随
+  ├─ 先读 docs/data.json / docs/lpg_data.json（历史归档，2500+ 个交易日）
+  ├─ 再直连行情接口取当前价（首页/价差页东财，液化气页新浪分时；跨域/JSONP）
+  └─ 液化气页实时价只在打开页面时抓一次，不自动轮询
 ```
 
 **为什么定时要绕 Cloudflare 这一道：** GitHub Actions 自带的 `schedule` 官方定性是"尽力而为"，
@@ -69,11 +71,13 @@ GitHub Pages 检测到变更 → 1 分钟内自动重新发布
 ## 目录说明
 
 ```
-cf-cron/                       Cloudflare 定时触发器（只当闹钟，不抓数据）
-.github/workflows/scrape.yml   GitHub Actions 任务配置
+cf-cron/                       Cloudflare 定时触发器 + 每日体检（只当闹钟与巡检，不抓数据）
+.github/workflows/scrape.yml   GitHub Actions 抓取任务配置
+.github/workflows/pages.yml    GitHub Actions 部署配置（自定义 Pages 部署）
 scripts/scrape.js              抓取与归档脚本（零外部依赖）
 scripts/serve.js               本地预览用的小服务器
 data/store.json                全量归档，唯一事实来源（含 pg、fx 两组新序列）
+data/cn-holidays.json          大商所工作日休市日历（2025/2026 公告，2027 暂按国务院安排）
 docs/index.html                首页（布伦特台账）
 docs/spread.html               价差页
 docs/lpg.html                  液化气 × 布伦特页
@@ -123,6 +127,11 @@ node scripts/scrape.js
 - **比值** = PG 收盘 ÷ 布伦特折元/吨；均值与 ±1σ 为 PG 上市以来全样本，不随页面时间窗口切换而变化。
 - **布伦特只是成本锚**：液化气还有取暖季、PDH 化工需求、VLGC 运费等独立驱动；沙特 CP、FEI 丙烷、石脑油 MOPJ、华南民用气现货、VLGC 运费均为付费数据，**未接入、未用近似值替代**，页面明确标注「暂缺」。
 - 抓取走 `scripts/scrape.js` 的 `fetchSinaPg()` 与 `fetchFxUsdCny()`，与原有三路共用同一份 `data/store.json`、同一次提交、同一个 Actions 任务。
+- **同日收盘比**：比值按同一日历日的收盘价对齐（PG 15:00 收盘 ÷ 布伦特当日收盘与 ECB 当日汇率，后两者北京时间当晚至次日凌晨才发布），不是 PG 收盘时点可知的实时比价。顶部「PG 实时」是打开页面时直连新浪分时接口（`InnerFuturesNewService.getMinLine?symbol=PG0`）抓取一次的价格，不落盘、不轮询、不参与统计。
+- **比值样本**：PG 开市而 ICE 休市（耶稣受难日、圣诞等）的 12 天没有同日布伦特收盘，比值留空、不进统计（1,619 / 1,631 天）；分位只统计非空比值。
+- **停更监控**：`scrape.js` 的 `checkStale` 除布伦特外也检查 PG 与汇率（按 `data/cn-holidays.json` 推算应有交易日，日历未覆盖年份退回自然日宽限），异常时以 `::error::` 让任务失败发邮件；Cloudflare Worker 每日体检同样检查 PG/汇率。页面端按同一日历判断“今日 / 上一交易日”，节假日不再误报。
+- **年度统计**：年度涨跌 = 年末收盘 ÷ 上年末收盘 − 1（2020 年自 03-30 起、以首日开盘为基）；主力连续换月跳空未复权，换月日涨跌与年度高低点含合约切换影响。
+- **实时价接口**：新浪分时接口返回 JSONP `var t=([...])`，跨域可直接 `<script>` 加载；首行含前收与交易日，末行为最新一分钟价。
 
 ---
 

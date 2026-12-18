@@ -49,6 +49,54 @@ const SINA_PG =
 const FX_API = 'https://api.frankfurter.dev/v1/';
 const FX_START = '2016-11-01';   // 往前多留一个月，盖住新浪布伦特起点 2016-11-24
 
+/* 大商所休市日历（data/cn-holidays.json）：判 PG 是否停更、供页面与巡检识别节假日。
+   2025/2026 取自大商所公告，2027 暂按国务院安排推导；超出覆盖范围时判定为 unknown，
+   那时只退回宽限天数，不硬说“应有交易日”。 */
+const HOLIDAY_FILE = path.join(ROOT, 'data', 'cn-holidays.json');
+function loadHolidays() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(HOLIDAY_FILE, 'utf8'));
+    const list = (Array.isArray(raw.holidays) ? raw.holidays : [])
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    return {
+      set: new Set(list),
+      list,
+      // 日历按整年覆盖（最后一个休市日所在年年底），年底最后几天仍算已知交易日
+      from: list.length ? list[0].slice(0, 4) + '-01-01' : '',
+      to: list.length ? list[list.length - 1].slice(0, 4) + '-12-31' : '',
+      updated: raw.updated || '',
+    };
+  } catch (e) {
+    console.warn('[cal] 休市日历读取失败，PG 停更检测退回宽限口径：' + ((e && e.message) || e));
+    return { set: new Set(), list: [], from: '', to: '', updated: '' };
+  }
+}
+const CN_HOL = loadHolidays();
+
+function bjDateStr(ms = Date.now()) {
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function bjHour(ms = Date.now()) {
+  return new Date(ms + 8 * 3600 * 1000).getUTCHours();
+}
+function prevCnTradeDay(d) {
+  let x = d;
+  for (let i = 0; i < 90; i++) {
+    const w = new Date(x + 'T00:00:00Z').getUTCDay();
+    if (w !== 0 && w !== 6 && !CN_HOL.set.has(x)) return x;
+    x = shiftDate(x, -1);
+  }
+  return x;
+}
+/** 北京时间此刻“应已归档”的大商所交易日（PG 日线 15:00 收盘，留 1 小时落定余量） */
+function cnExpectedTradeDate(nowMs = Date.now()) {
+  let d = bjDateStr(nowMs);
+  if (bjHour(nowMs) < 16) d = shiftDate(d, -1);
+  const known = CN_HOL.list.length > 0 && d >= CN_HOL.from && d <= CN_HOL.to;
+  return known ? { date: prevCnTradeDay(d), known: true } : { date: d, known: false };
+}
+
 const SINA_KLINE =
   'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20t=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=OIL';
 
@@ -713,11 +761,40 @@ function writeJson(file, obj) {
       process.exitCode = 1;
       return;
     }
-    const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+    const todayStr = bjDateStr();
     const lag = Math.round((new Date(todayStr) - new Date(lb.date)) / 86400000);
     if (lag > STALE_DAYS) {
       console.error(`::error::最新交易日 ${lb.date} 落后 ${lag} 天（阈值 ${STALE_DAYS} 天），抓取链路可能已断（${stage}）`);
       process.exitCode = 1;
+    }
+
+    /* 液化气 PG 与汇率 USD/CNY 也纳入停更检测（此前只看布伦特，PG 单独断更不会报警）。
+       按大商所日历应有交易日比对；日历覆盖不到时退回自然日宽限，避免误报。 */
+    const exp = cnExpectedTradeDate();
+    const pgLast = store.pg.length ? store.pg[store.pg.length - 1].date : null;
+    if (!pgLast) {
+      console.error(`::error::液化气 PG 序列为空（${stage}），抓取链路可能已断`);
+      process.exitCode = 1;
+    } else if (exp.known) {
+      if (pgLast < exp.date) {
+        console.error(`::error::液化气 PG 最新交易日 ${pgLast} 落后于应有交易日 ${exp.date}（${stage}），抓取链路可能已断`);
+        process.exitCode = 1;
+      }
+    } else {
+      const pgLag = Math.round((new Date(todayStr) - new Date(pgLast)) / 86400000);
+      if (pgLag > 12) {
+        console.error(`::error::液化气 PG 已 ${pgLag} 个自然日未更新（${stage}；休市日历未覆盖当前年份，按宽限口径）`);
+        process.exitCode = 1;
+      }
+    }
+    const fxLast = store.fx.length ? store.fx[store.fx.length - 1].date : null;
+    if (exp.known) {
+      // ECB 参考汇率北京时间当晚才发布：至少要到“应有交易日的上一个交易日”
+      const fxNeed = prevCnTradeDay(shiftDate(exp.date, -1));
+      if (!fxLast || fxLast < fxNeed) {
+        console.error(`::error::汇率 USD/CNY 最新 ${fxLast || '空'} 落后于应有 ${fxNeed}（${stage}），抓取链路可能已断`);
+        process.exitCode = 1;
+      }
     }
   };
 
@@ -750,6 +827,9 @@ function writeJson(file, obj) {
       pgCount: store.pg.length,
       fxCount: store.fx.length,
       bblPerTon: 7.33,
+      holidays: CN_HOL.list,
+      holidayFrom: CN_HOL.from,
+      holidayTo: CN_HOL.to,
     },
     brent: store.brent.map((r) => ({ date: r.date, close: r.close })),
     pg: store.pg,
@@ -773,6 +853,10 @@ function writeJson(file, obj) {
       fxLastDate: tailDate('fx'),
       lastSync: stamp,
       lastError: store.meta.lastError || null,
+      // 大商所休市日历随状态下发，供巡检 Worker 自行推算“今天应到哪个交易日”
+      holidays: CN_HOL.list,
+      holidayFrom: CN_HOL.from,
+      holidayTo: CN_HOL.to,
       counts: {
         brent: store.brent.length,
         emBrent: store.emBrent.length,

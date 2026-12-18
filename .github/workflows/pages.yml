@@ -1,0 +1,48 @@
+name: 部署页面（GitHub Pages）
+
+# 自定义 Actions 部署取代 Pages 默认的“分支源自动构建”：
+# 默认构建每小时最多 10 次的软限，而本仓库数据约每 5 分钟提交一次，会顶到限制；
+# 自定义部署工作流不受该限制。
+#
+# 为什么还要 workflow_run：抓取机器人用 GITHUB_TOKEN 提交，此类提交不会触发 on:push，
+# 只靠 push 触发会漏掉绝大部分数据更新，所以接在抓取工作流完成之后。
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', 'scripts/scrape.js', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: ['抓取行情并更新台账']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 配置 Pages
+        uses: actions/configure-pages@v5
+
+      - name: 打包 docs 目录
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: 部署
+        id: deployment
+        uses: actions/deploy-pages@v4
