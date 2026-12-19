@@ -286,7 +286,7 @@
 
   <footer>
     <div class="sep"></div>
-    <div><b>数据来源</b>　PG 取新浪财经内盘期货日线 PG0（大商所液化气主力连续，收盘/结算/成交/持仓）；布伦特取新浪财经 OIL 日线收盘（与首页「布伦特开盘价」同一来源，两页布伦特数字一致）；汇率取欧洲央行参考汇率（经 frankfurter.dev 镜像，美元兑人民币）。归档由 GitHub Actions 约每 5 分钟同步一次（Cloudflare Worker 派单，工作流自带 30 分钟定时兜底），并落盘 <code>docs/lpg_data.json</code>。顶部「PG 实时」在你打开本页时直连新浪期货分时接口（PG0）抓取一次，不落盘、不自动轮询；同一份分时返回也用于下方「PG 分时」的当日曲线。分时归档 <code>docs/lpg_min/YYYY.json</code> 为每交易日收盘后自动存一次的全天分钟线（夜盘 21:00–23:00 + 日盘 9:00–11:30、13:30–15:00），盘中不会写入不完整的分时；历史分时只从归档读取，缺失日期不补画。</div>
+    <div><b>数据来源</b>　PG 取新浪财经内盘期货日线 PG0（大商所液化气主力连续，收盘/结算/成交/持仓）；布伦特取新浪财经 OIL 日线收盘（与首页「布伦特开盘价」同一来源，两页布伦特数字一致）；汇率取欧洲央行参考汇率（经 frankfurter.dev 镜像，美元兑人民币）。归档由 GitHub Actions 约每 5 分钟同步一次（Cloudflare Worker 派单，工作流自带 30 分钟定时兜底），并落盘 <code>docs/lpg_data.json</code>。顶部「PG 实时」在你打开本页时直连新浪期货分时接口（PG0）抓取一次，不落盘、不自动轮询；同一份分时返回也用于下方「PG 分时」的当日曲线。新浪按交易日归属标注日期，夜盘会标到下一交易日（周末打开就会看到未来日期）；页面显示时已换算为实际自然日，括号内保留新浪交易日原值供核对。分时归档 <code>docs/lpg_min/YYYY.json</code> 为每交易日收盘后自动存一次的全天分钟线（夜盘 21:00–23:00 + 日盘 9:00–11:30、13:30–15:00），盘中不会写入不完整的分时；历史分时只从归档读取，缺失日期不补画。</div>
     <div><b>折算与比值</b>　布伦特折元/吨 = 布伦特收盘（美元/桶）× 7.33 桶/吨 × USD/CNY。液化气：原油的吨价比值 = PG 收盘 ÷ 布伦特折元/吨（同日收盘价之比）。均值与 ±1σ 为 PG 上市以来（2020-03-30 起）全样本的算术统计，不随上方「近 1 年 / 近 3 年 / 全部」切换而改变——不同窗口的均值不具备可比性，所以只给一套全样本基准。分位 = 样本中不高于当日比值的交易日占比；ICE 休市或同日布伦特缺值的交易日不进样本（比值样本 1,619 / PG 1,631 天）。</div>
     <div><b>为什么用布伦特、以及它管不到的地方</b>　布伦特是液化气的上游能源成本锚：液化气来自炼厂副产与天然气处理，原油强弱决定了它的成本地板，所以用布伦特折吨价做分母足够回答「液化气相对原油贵不贵」。但液化气有自己的季节性（冬季民用取暖）、化工需求（PDH 丙烷脱氢）与运费（VLGC），离原油走势阶段性脱钩是常态；想解释这些，需要沙特 CP、FEI 丙烷与石脑油 MOPJ 价差——均为付费数据，本页暂缺，未用近似值替代。</div>
     <div><b>连续合约与年度口径</b>　PG0 为主力连续合约，换月时会出现跳空、未做复权，换月日的「涨跌」与年度最高/最低含合约切换跳变。年度涨跌 = 年末收盘 ÷ 上年末收盘 − 1；2020 年为上市当年（自 03-30 起，以首日开盘为基），不与完整年度直接可比。</div>
@@ -319,6 +319,14 @@ const weekday = (s) => { const d = new Date(s + 'T00:00:00'); return isNaN(d) ? 
 const shiftDay = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const bjToday = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const isCnTradeDay = (s) => { const w = new Date(s + 'T00:00:00Z').getUTCDay(); return w !== 0 && w !== 6 && !CN_HOLIDAYS.has(s); };
+/** 新浪分时的 date 是「交易日归属」：夜盘标到下一交易日，周末会看到未来日期。
+ *  若它晚于北京今天，回退到实际自然日（上一个交易日），只用于显示；内部仍用原值做归档匹配。 */
+const naturalDateOf = (s) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || s <= bjToday()) return s;
+  let d = shiftDay(s, -1);
+  for (let i = 0; i < 10 && !isCnTradeDay(d); i++) d = shiftDay(d, -1);
+  return d;
+};
 
 /* ---------------- 顶部 ---------------- */
 function setStatus(kind, text){
@@ -752,6 +760,7 @@ function parseMinLine(rows){
   const price = Number(last[1]);
   if (!isFinite(price) || price <= 0) return null;
   const prevRaw = f0 && f0.length >= 7 ? Number(f0[5]) : null;
+  const rawDate = f0 && f0.length >= 7 ? String(f0[6] || '') : '';
   const pts = rows.map((r) => [
     String((r && r[0]) || ''),
     Number(r && r[1]),
@@ -762,7 +771,9 @@ function parseMinLine(rows){
   return {
     price,
     time: String(last[0] || ''),
-    date: f0 && f0.length >= 7 ? String(f0[6] || '') : '',
+    date: rawDate,                       // 新浪原始交易日（夜盘归属下一交易日）
+    naturalDate: naturalDateOf(rawDate), // 实际自然日，显示用
+    nightOnly: !pts.some(r => r[0] >= '09:00' && r[0] <= '15:00'),
     prevClose: prevRaw != null && isFinite(prevRaw) && prevRaw > 0 ? prevRaw : null,
     rows: pts,
   };
@@ -776,7 +787,7 @@ function renderRt(rt, errText){
   }
   // 同一份分时返回里已经含当日全部分钟线，顺手交给分时图，不额外请求
   if (rt.rows && rt.rows.length){
-    RT_MIN = { date: rt.date, prevClose: rt.prevClose, rows: rt.rows, time: rt.time };
+    RT_MIN = { date: rt.date, naturalDate: rt.naturalDate, nightOnly: rt.nightOnly, prevClose: rt.prevClose, rows: rt.rows, time: rt.time };
     refreshMinute();
   }
   let base = rt.prevClose;
@@ -789,8 +800,12 @@ function renderRt(rt, errText){
     const c = rt.price - base, p = c / base * 100;
     chg = `<span class="${c >= 0 ? 'up' : 'down'}">${c >= 0 ? '+' : ''}${fmtInt(c)}（${c >= 0 ? '+' : ''}${fmt(p)}%）</span>`;
   }
-  el.innerHTML = `<span>PG 实时</span><b class="num">${fmtInt(rt.price)}</b>${chg}` +
-    `<span class="mut">${rt.date || ''} ${rt.time || ''}　·　打开页面时抓取一次，不自动刷新</span>`;
+  const shifted = rt.naturalDate && rt.naturalDate !== rt.date;
+  const label = rt.nightOnly ? 'PG 最近成交' : 'PG 实时';
+  const when = `${rt.naturalDate || rt.date || ''} ${rt.time || ''}` +
+    (shifted ? ` 夜盘（新浪交易日 ${rt.date}）` : '');
+  el.innerHTML = `<span>${label}</span><b class="num">${fmtInt(rt.price)}</b>${chg}` +
+    `<span class="mut">${when}　·　打开页面时抓取一次，不自动刷新</span>`;
 }
 
 function loadRealtime(){
@@ -841,11 +856,20 @@ function refreshMinute(){
     svg.innerHTML = `<text x="480" y="140" text-anchor="middle" fill="#8a92a2" font-size="12">暂无分时数据</text>`;
     return;
   }
-  const sig = dates.map(d => d + (RT_MIN && d === RT_MIN.date && !MIN_DAYS.includes(d) ? '*' : '')).join(',');
+  const sig = dates.map(d => d + (RT_MIN && d === RT_MIN.date && !MIN_DAYS.includes(d) ? '*' : '') +
+    (RT_MIN && d === RT_MIN.date ? (RT_MIN.naturalDate || '') : '')).join(',');
   if (sel.dataset.sig !== sig){
-    sel.innerHTML = dates.map(d =>
-      `<option value="${d}">${d} ${weekday(d)}${RT_MIN && d === RT_MIN.date && !MIN_DAYS.includes(d) ? ' · 当日' : ''}</option>`
-    ).join('');
+    sel.innerHTML = dates.map(d => {
+      const live = RT_MIN && d === RT_MIN.date && !MIN_DAYS.includes(d);
+      const show = (live && RT_MIN.naturalDate) ? RT_MIN.naturalDate : d;
+      let suffix = '';
+      if (live){
+        suffix = (RT_MIN.naturalDate && RT_MIN.naturalDate !== d)
+          ? ' · 夜盘（新浪交易日 ' + d + '）'
+          : ' · 当日';
+      }
+      return `<option value="${d}">${show} ${weekday(show)}${suffix}</option>`;
+    }).join('');
     sel.dataset.sig = sig;
   }
   sel.disabled = false;
@@ -872,7 +896,7 @@ async function showMinute(date){
   try {
     let data = null;
     if (isLive){
-      data = { date, prevClose: RT_MIN.prevClose, rows: RT_MIN.rows };
+      data = { date, displayDate: RT_MIN.naturalDate, nightOnly: RT_MIN.nightOnly, prevClose: RT_MIN.prevClose, rows: RT_MIN.rows };
     } else {
       meta.textContent = '加载 ' + date + ' 分时…';
       data = await loadMinArchive(date);
@@ -977,7 +1001,7 @@ function drawMinute(data, isLive){
     const r = rows[best];
     const chg = data.prevClose ? r[1] - data.prevClose : null;
     tip.className = 'tip on';
-    tip.innerHTML = `<b>${data.date} ${r[0]}</b><br>` +
+    tip.innerHTML = `<b>${data.displayDate || data.date} ${r[0]}</b><br>` +
       `成交 ${fmtPrice(r[1])} 元/吨` +
       (chg != null ? `（${chg >= 0 ? '+' : ''}${fmtInt(chg)}）` : '') + `<br>` +
       `均价 ${fmtPrice(r[2])}　成交 ${r[3] != null ? fmtInt(r[3]) : '—'}<br>` +
@@ -988,9 +1012,12 @@ function drawMinute(data, isLive){
   svg.onmouseleave = () => { tip.className = 'tip'; };
 
   const night = rows.filter(r => r[0] >= '21:00').length;
-  meta.textContent = `${data.date} ${weekday(data.date)} · ${n} 根分钟线（夜盘 ${night} + 日盘 ${n - night}）` +
+  const show = data.displayDate || data.date;
+  const shifted = data.displayDate && data.displayDate !== data.date;
+  meta.textContent = `${show} ${weekday(show)} · ${n} 根分钟线（夜盘 ${night} + 日盘 ${n - night}）` +
     ` · 昨结算 ${data.prevClose != null ? fmtInt(data.prevClose) : '—'}` +
-    (isLive ? ` · 当日实时（打开页面时抓取，截至 ${RT_MIN.time || '—'}，不自动刷新）` : ' · 已归档');
+    (shifted ? ` · 新浪交易日 ${data.date}（夜盘归属次日）` : '') +
+    (isLive ? ` · ${data.nightOnly ? '最近成交' : '实时'}（打开页面时抓取，截至 ${RT_MIN.time || '—'}，不自动刷新）` : ' · 已归档');
 }
 
 async function loadMinIndex(){
