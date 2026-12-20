@@ -319,13 +319,22 @@ const weekday = (s) => { const d = new Date(s + 'T00:00:00'); return isNaN(d) ? 
 const shiftDay = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const bjToday = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 const isCnTradeDay = (s) => { const w = new Date(s + 'T00:00:00Z').getUTCDay(); return w !== 0 && w !== 6 && !CN_HOLIDAYS.has(s); };
-/** 新浪分时的 date 是「交易日归属」：夜盘标到下一交易日，周末会看到未来日期。
- *  若它晚于北京今天，回退到实际自然日（上一个交易日），只用于显示；内部仍用原值做归档匹配。 */
-const naturalDateOf = (s) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || s <= bjToday()) return s;
-  let d = shiftDay(s, -1);
-  for (let i = 0; i < 10 && !isCnTradeDay(d); i++) d = shiftDay(d, -1);
-  return d;
+/** 新浪分时的 date 是「交易日归属」：夜盘标到下一交易日，周末或凌晨会看到未来日期。
+ *  两种情况回退到实际自然日（上一个交易日），只用于显示；内部仍用原值做归档匹配：
+ *  ① 交易日晚于北京今天（周末/节假日看到下一交易日）；
+ *  ② 这批分钟线全是夜盘，且当前还没到该交易日 21:00——今晚夜盘尚未开始，
+ *     说明这 120 根是上一自然日晚上成交的（如周一凌晨看到的其实是上周五夜盘）。 */
+const naturalDateOf = (s, nightOnly) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const today = bjToday();
+  const nightStart = Date.parse(s + 'T21:00:00+08:00');
+  const beforeNight = !!nightOnly && isFinite(nightStart) && Date.now() < nightStart;
+  if (s > today || beforeNight) {
+    let d = shiftDay(s, -1);
+    for (let i = 0; i < 10 && !isCnTradeDay(d); i++) d = shiftDay(d, -1);
+    return d;
+  }
+  return s;
 };
 
 /* ---------------- 顶部 ---------------- */
@@ -768,12 +777,13 @@ function parseMinLine(rows){
     r && r[3] != null ? Number(r[3]) : null,
     r && r[4] != null ? Number(r[4]) : null,
   ]).filter((r) => /^\d{2}:\d{2}$/.test(r[0]) && isFinite(r[1]) && r[1] > 0);
+  const nightOnly = !pts.some(r => r[0] >= '09:00' && r[0] <= '15:00');
   return {
     price,
     time: String(last[0] || ''),
-    date: rawDate,                       // 新浪原始交易日（夜盘归属下一交易日）
-    naturalDate: naturalDateOf(rawDate), // 实际自然日，显示用
-    nightOnly: !pts.some(r => r[0] >= '09:00' && r[0] <= '15:00'),
+    date: rawDate,                              // 新浪原始交易日（夜盘归属下一交易日）
+    naturalDate: naturalDateOf(rawDate, nightOnly), // 实际自然日，显示用
+    nightOnly,
     prevClose: prevRaw != null && isFinite(prevRaw) && prevRaw > 0 ? prevRaw : null,
     rows: pts,
   };
