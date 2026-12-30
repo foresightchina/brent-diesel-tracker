@@ -383,7 +383,7 @@ function renderLatest(){
   sp.textContent = (spread >= 0 ? '+' : '') + fmt(spread);
   sp.className = 'v num ' + (spread >= 0 ? 'up' : 'down');
 
-  const diff = (last && last.date === q.date) ? spread - last.spread : null;
+  const diff = (last && last.date === q.date) ? Math.round((spread - last.spread) * 100) / 100 : null;
   const diffTxt = diff === null ? '' : `　·　较当日开盘价差 ${diff >= 0 ? '+' : ''}${fmt(diff)}`;
   $('liveSub').textContent = `柴油较布伦特溢价 ${fmt(rate)}%` + diffTxt;
 
