@@ -58,6 +58,10 @@
   .kv .k{font-size:11.5px;color:var(--ink-3)}
   .kv .v{font-size:15px;font-weight:600;margin-top:1px}
 
+  .live-main{display:flex;align-items:baseline;gap:8px;margin:6px 0 2px}
+  .live-main .v{font-size:38px;font-weight:680;letter-spacing:-.022em;line-height:1.05}
+  .live-main .u{font-size:12.5px;color:var(--ink-3);font-weight:500}
+  .live-sub{font-size:12.5px;color:var(--ink-2);margin:0 0 10px;line-height:1.6}
   .snap{padding:22px 24px;min-width:0}
   .snap-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
   .rows{display:flex;flex-direction:column;min-width:0}
@@ -124,6 +128,7 @@
     .grid{grid-template-columns:1fr}
     .hero{padding:22px 20px}
     .hero-price .v{font-size:44px}
+    .live-main .v{font-size:34px}
     .snap{padding:20px 18px}
     .chart-card{padding:18px 14px 10px}
     .table-head{padding:18px 16px 12px}
@@ -174,7 +179,7 @@
 
   <div class="grid">
     <section class="card hero">
-      <div class="label">柴油对原油价差</div>
+      <div class="label">柴油对原油价差 · 当日开盘</div>
       <div class="hero-price">
         <span class="v num" id="spreadVal">—</span>
         <span class="u">USD / 桶</span>
@@ -182,22 +187,27 @@
       <div class="chg flat" id="spreadSub">加载中…</div>
       <div class="hero-foot">
         <div class="kv"><div class="k">交易日</div><div class="v" id="asOf">—</div></div>
-        <div class="kv"><div class="k">柴油折桶价</div><div class="v num" id="gBbl">—</div></div>
+        <div class="kv"><div class="k">柴油折桶价（开盘）</div><div class="v num" id="gBbl">—</div></div>
         <div class="kv"><div class="k">布伦特开盘</div><div class="v num" id="bOpen">—</div></div>
+        <div class="kv"><div class="k">已归档交易日</div><div class="v num" id="rDays">—</div></div>
       </div>
     </section>
 
     <section class="card snap">
       <div class="snap-head">
-        <div class="label">最新对照</div>
-        <span class="tag" id="freshTag">—</span>
+        <div class="label">最新价格 · 刷新即取</div>
+        <span class="tag" id="liveTag">—</span>
       </div>
+      <div class="live-main">
+        <span class="v num" id="liveSpread">—</span>
+        <span class="u">USD / 桶 · 最新价差</span>
+      </div>
+      <div class="live-sub" id="liveSub">加载中…</div>
       <div class="rows">
-        <div class="row"><span class="k"><i class="swatch" style="background:#1b3a5c"></i>布伦特开盘</span><span class="v num" id="rBrent">—</span></div>
-        <div class="row"><span class="k"><i class="swatch" style="background:#b0823c"></i>ICE 低硫柴油</span><span class="v num" id="rGasoil">—</span></div>
-        <div class="row"><span class="k">柴油折桶</span><span class="v num" id="rGBbl">—</span></div>
-        <div class="row"><span class="k">价差 / 价差率</span><span class="v num" id="rSpread">—</span></div>
-        <div class="row"><span class="k">已归档交易日</span><span class="v num" id="rDays">—</span></div>
+        <div class="row"><span class="k"><i class="swatch" style="background:#1b3a5c"></i>布伦特 · 最新</span><span class="v num" id="liveBrent">—</span></div>
+        <div class="row"><span class="k"><i class="swatch" style="background:#b0823c"></i>ICE 低硫柴油 · 最新</span><span class="v num" id="liveGasoil">—</span></div>
+        <div class="row"><span class="k">柴油折桶（最新）</span><span class="v num" id="liveGBbl">—</span></div>
+        <div class="row"><span class="k">行情时间</span><span class="v num" id="liveTime">—</span></div>
       </div>
     </section>
   </div>
@@ -247,7 +257,8 @@
 
   <footer>
     <div class="sep"></div>
-    <div><b>数据来源</b>　布伦特开盘取新浪日线，与首页「布伦特开盘价」台账同源，两页数字永远一致；柴油取东方财富 ICE 低硫柴油当月连续（美元/吨）。之所以布伦特不用东财的同一路数据，是因为 ICE 布伦特近乎 24 小时连续交易，「一个交易日从几点开始」两家切点不同：约七成交易日两边完全相同，遇到隔夜大幅波动会差几美分到几美元，甚至把同一根 K 线切到相邻两天。记账只认一个口径，免得自己跟自己打架。归档由 GitHub Actions 每 30 分钟自动同步（平台会丢拍，实际多为 30–60 分钟一次），含十年历史。页面顶部的当日行情优先读 Actions 抓好的本地快照 live.json：同源、不受第三方跨域策略变动影响，东财掐连接时页面照样有今天的开盘价；只有快照拿不到或已过期，浏览器才直连东财补取，取到就升级为实时。所以这里显示的是「最新可得的开盘价」，不是逐笔实时报价——顶部会写明这个数取自哪天、几点、有没有滞后。</div>
+    <div><b>数据来源</b>　布伦特开盘取新浪日线，与首页「布伦特开盘价」台账同源，两页数字永远一致；柴油取东方财富 ICE 低硫柴油当月连续（美元/吨）。之所以布伦特不用东财的同一路数据，是因为 ICE 布伦特近乎 24 小时连续交易，「一个交易日从几点开始」两家切点不同：约七成交易日两边完全相同，遇到隔夜大幅波动会差几美分到几美元，甚至把同一根 K 线切到相邻两天。记账只认一个口径，免得自己跟自己打架。归档由 GitHub Actions 每 30 分钟自动同步（平台会丢拍，实际多为 30–60 分钟一次），含十年历史。页面顶部的当日行情优先读 Actions 抓好的本地快照 live.json：同源、不受第三方跨域策略变动影响，东财掐连接时页面照样有今天的开盘价；只有快照拿不到或已过期，浏览器才直连东财补取，取到就升级为实时。开盘价口径下显示的是「最新可得的开盘价」，不是逐笔实时报价；盘中最新价见右侧「最新价格」卡片，并写明报价时间。</div>
+    <div><b>最新价格</b>　右侧「最新价格」是每次打开或刷新页面时现取的盘中最新价：布伦特、ICE 低硫柴油都取最新成交价，按同样 7.45 折算后相减得到「最新价差」，并给出较当日开盘价差的变化。它优先读 live.json 快照（带行情时间），浏览器直连东财可用时自动升级为实时、每 60 秒跟随；两处都取不到时退回台账最后一天的收盘价并标「归档收盘」，不冒充实时。最新价随盘跳动，仅作盘中参考；左侧大数字与下方台账仍是当日开盘口径，开盘后固定不变。</div>
     <div><b>折算与价差</b>　柴油按 1 吨 = 7.45 桶（密度约 0.845 kg/L）折算为美元/桶；价差 = 柴油折桶价 − 当日布伦特开盘价，价差率 = 价差 ÷ 布伦特开盘价。该价差为柴油对原油的直观溢价，可作裂解价差走势的简化观察，非炼厂标准裂解价差（后者还涉及产品得率与加工成本）。</div>
     <div><b>连续合约</b>　两条线均为当月连续合约，换月时价格会出现跳空，属正常现象，非行情异常；极少见的个把交易日因两家切点不同，布伦特一栏会与东财页面对不上，以本页与首页为准。</div>
     <div class="sign">
@@ -301,20 +312,11 @@ function renderTop(meta){
   $('asOf').textContent = last.date + ' ' + weekday(last.date);
   $('gBbl').textContent = fmt(last.gBbl);
   $('bOpen').textContent = fmt(last.b.o);
-
-  $('rBrent').textContent = fmt(last.b.o);
-  $('rGasoil').textContent = Number(last.g.o).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $/吨';
-  $('rGBbl').textContent = fmt(last.gBbl);
-  $('rSpread').textContent = (last.spread >= 0 ? '+' : '') + fmt(last.spread) + '（' + fmt(last.rate) + '%）';
   $('rDays').textContent = ROWS.length.toLocaleString('zh-CN');
 
   const exp = expectedTradeDate();
   const stale = last.date < exp ? `归档停在 ${last.date}，按交易日历应有 ${exp}` : null;
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
-  const gap = Math.round((new Date(today) - new Date(last.date)) / 86400000);
-  $('freshTag').textContent = gap <= 0 ? '今日行情' : gap === 1 ? '昨日行情' : `${gap} 天前`;
-  $('freshTag').style.background = stale ? 'rgba(209,139,44,.12)' : '#f2f4f7';
-  $('freshTag').style.color = stale ? '#a5701f' : 'var(--ink-2)';
 
   const arch = meta.lastSync ? '归档 ' + String(meta.lastSync).slice(11) : '归档 —';
   // 今天这一行归档里已经有了，就不该因为「实时源取不到」而报红——
@@ -346,6 +348,73 @@ function renderTop(meta){
   else if (liveNote) setStatus('warn', liveNote + '　·　' + arch);
   else if (meta.lastError) setStatus('err', '同步异常：' + meta.lastError);
   else if (meta.lastSync) setStatus('ok', arch);
+
+  renderLatest();
+}
+
+/* ---------------- 最新价格 ----------------
+   LIVE 里 close 一直是「最新价」：
+     live.json 快照 → last；东财批量 → f2；单票快照 → f43；日线 → 当日 K 线收盘（盘中即最新）。
+   每次打开/刷新页面都会重新取 live.json；浏览器直连东财可用时再升级成真正实时。
+   两处都取不到时退回台账最后一天的收盘价，标「归档收盘」，不假装是实时。 */
+function renderLatest(){
+  const last = ROWS[ROWS.length - 1];
+  let q = null;
+  if (LIVE && LIVE.b && LIVE.g && LIVE.b.close > 0 && LIVE.g.close > 0){
+    q = { b: LIVE.b.close, g: LIVE.g.close, date: LIVE.date, src: LIVE.src,
+          bTime: LIVE.b.timeStr, gTime: LIVE.g.timeStr, live: true };
+  } else if (last && last.b.c > 0 && last.g.c > 0){
+    q = { b: last.b.c, g: last.g.c, date: last.date, src: 'archive',
+          bTime: null, gTime: null, live: false };
+  }
+
+  const tag = $('liveTag');
+  if (!q){
+    $('liveSpread').textContent = '—';
+    $('liveSub').textContent = '最新价暂不可用';
+    tag.textContent = '—';
+    return;
+  }
+
+  const gBbl = q.g / BBL_PER_MT;
+  const spread = gBbl - q.b;
+  const rate = q.b ? spread / q.b * 100 : null;
+  const sp = $('liveSpread');
+  sp.textContent = (spread >= 0 ? '+' : '') + fmt(spread);
+  sp.className = 'v num ' + (spread >= 0 ? 'up' : 'down');
+
+  const diff = (last && last.date === q.date) ? spread - last.spread : null;
+  const diffTxt = diff === null ? '' : `　·　较当日开盘价差 ${diff >= 0 ? '+' : ''}${fmt(diff)}`;
+  $('liveSub').textContent = `柴油较布伦特溢价 ${fmt(rate)}%` + diffTxt;
+
+  $('liveBrent').textContent = fmt(q.b);
+  $('liveGasoil').textContent = Number(q.g).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $/吨';
+  $('liveGBbl').textContent = fmt(gBbl);
+
+  let tagText = '—', warn = false;
+  if (q.live && q.src === 'snap'){
+    const age = snapAgeMinutes();
+    tagText = '快照 ' + (q.bTime ? q.bTime.slice(0, 5) : q.date.slice(5));
+    if (age !== null && age > SNAP_STALE_MIN){
+      tagText = '快照 ' + (age >= 120 ? Math.round(age / 60) + ' 小时' : age + ' 分钟') + '未更新';
+      warn = true;
+    }
+  } else if (q.live){
+    tagText = '实时 ' + (q.bTime || q.date.slice(5));
+  } else {
+    tagText = '归档收盘';
+  }
+  tag.textContent = tagText;
+  tag.style.background = warn ? 'rgba(209,139,44,.12)' : '#f2f4f7';
+  tag.style.color = warn ? '#a5701f' : 'var(--ink-2)';
+
+  if (q.live){
+    const bt = q.bTime || '', gt = q.gTime || '';
+    if (bt && gt && bt !== gt) $('liveTime').textContent = `布伦特 ${bt} · 柴油 ${gt}`;
+    else $('liveTime').textContent = bt || gt || (q.date + ' ' + weekday(q.date));
+  } else {
+    $('liveTime').textContent = q.date + ' 收盘';
+  }
 }
 
 /* ---------------- 图表 ---------------- */
@@ -785,8 +854,9 @@ function snapCoversToday(){
 
 async function loadSnapshot(){
   try{
-    // no-store：Pages 对 json 有约 10 分钟的 CDN 缓存，这里只要最新的那一份
-    const r = await fetch('./live.json', { cache: 'no-store' });
+    // 每次打开/刷新都带时间戳取最新的一份：Pages 对 json 有约 10 分钟的 CDN 缓存，
+    // 只加 no-store 绕不开，加 ?_= 才能保证「刷新页面 = 看到最新价」
+    const r = await fetch('./live.json?_=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     if (!j || !j.b || !j.g) throw new Error('快照缺品种');
@@ -880,8 +950,7 @@ function startLiveLoop(){
   // 快照已覆盖当日：一个第三方请求都不用发。跨交易日时 refreshLive 会自己放开。
   if (snapActive) return;
   // 正常 60 秒刷一次；连着三次取不到就降到 5 分钟。
-  // 价差用的是「开盘价」，开盘后就不变了，没必要 30 秒敲一次——
-  // 敲太勤反而会被东财当成爬虫掐连接。
+  // 最新价随盘走，实时路径下 60 秒跟随一次；快照路径不发第三方请求，由跨页读快照兜着。
   const gap = liveFail >= 3 ? 300000 : 60000;
   liveTimer = setTimeout(async () => {
     await refreshLive();
@@ -892,8 +961,15 @@ function startLiveLoop(){
 document.addEventListener('visibilitychange', () => {
   if (document.hidden){ clearTimeout(liveTimer); }
   else {
-    // 切回页面时先补归档、再补实时：归档在后台更新了，只补实时是发现不了的
-    loadArchive().catch(() => {}).then(() => { refreshLive(); startLiveLoop(); });
+    // 切回页面时先补归档、再回读快照、最后补实时：归档在后台更新了，只补实时是发现不了的；
+    // 快照路径原地不动，也要重新读一份 live.json，最新价才不会停在切走前那一刻
+    loadArchive().catch(() => {})
+      .then(() => loadSnapshot())
+      .then(() => {
+        if (snapCoversToday() && (snapActive || !LIVE)) applySnapshot();
+        return refreshLive();
+      })
+      .then(() => { startLiveLoop(); });
   }
 });
 
@@ -925,9 +1001,11 @@ function startArchiveLoop(){
   // 有新的才重绘，免得标签页开着不动就永远停在打开那一刻。
   archiveTimer = setInterval(async () => {
     loadArchive(false).catch(() => {});
-    // 顺手回读快照：页面开着不动跨过交易日时，靠这里换上新的一份
+    // 顺手回读快照：页面开着不动时刷新最新价，跨过交易日时换上新的一份。
+    // 只有快照当前在手（snapActive）或还没拿到任何行情（!LIVE）才应用；
+    // 已升级为东财实时（snapActive=false 且有 LIVE）时不拿旧快照盖回去。
     await loadSnapshot();
-    if (!snapActive && snapCoversToday()) applySnapshot();
+    if (snapCoversToday() && (snapActive || !LIVE)) applySnapshot();
   }, 300000);
 }
 
