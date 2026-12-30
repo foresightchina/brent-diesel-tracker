@@ -188,6 +188,7 @@
       <div class="hero-foot">
         <div class="kv"><div class="k">交易日</div><div class="v" id="asOf">—</div></div>
         <div class="kv"><div class="k">柴油折桶价（开盘）</div><div class="v num" id="gBbl">—</div></div>
+        <div class="kv"><div class="k">柴油开盘（美元/吨）</div><div class="v num" id="gOpen">—</div></div>
         <div class="kv"><div class="k">布伦特开盘</div><div class="v num" id="bOpen">—</div></div>
         <div class="kv"><div class="k">已归档交易日</div><div class="v num" id="rDays">—</div></div>
       </div>
@@ -311,6 +312,7 @@ function renderTop(meta){
 
   $('asOf').textContent = last.date + ' ' + weekday(last.date);
   $('gBbl').textContent = fmt(last.gBbl);
+  $('gOpen').textContent = Number(last.g.o).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   $('bOpen').textContent = fmt(last.b.o);
   $('rDays').textContent = ROWS.length.toLocaleString('zh-CN');
 
